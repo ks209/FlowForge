@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: flowforge-backend
+  main:
+    banner-mode: "off"
+  lifecycle:
+    # Shorter than the desktop app's 10 second limit, so a slow API call cannot turn quitting into a forced stop.
+    timeout-per-shutdown-phase: 5s
+  jpa:
+    open-in-view: false
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
+    hibernate:
+      # Flyway owns the schema; Hibernate only checks that the entities match it.
+      ddl-auto: validate
+
+server:
+  # Loopback only. Port 0 lets the OS pick a free port, reported by ReadyAnnouncer.
+  address: 127.0.0.1
+  port: 0
+  shutdown: graceful
+
+flowforge:
+  # Supplied by the desktop app as FLOWFORGE_DATA_DIR, FLOWFORGE_AUTH_TOKEN and FLOWFORGE_ENCRYPTION_KEY.
+  # None has a default: the backend refuses to start without them.
+  desktop-managed: false
+
+logging:
+  file:
+    name: ${flowforge.data-dir}/logs/backend.log
+  logback:
+    rollingpolicy:
+      max-file-size: 5MB
+      max-history: 5

@@ -1,0 +1,131 @@
+// Above the backend's own limit (flowforge.send.timeout), so its explanation arrives instead of ours.
+const SEND_TIMEOUT_MS = 40_000;
+
+/**
+ * Registers the IPC handlers behind preload.js.
+ *
+ * @param ipcMain       Electron's ipcMain
+ * @param backend       the BackendManager
+ * @param nativeTheme   Electron's nativeTheme
+ * @param allowedOrigin the only origin whose top-level page may call these handlers
+ */
+function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin }) {
+  for (const [channel, handler] of Object.entries(createHandlers(backend, nativeTheme))) {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!isTrustedSender(event.senderFrame, allowedOrigin)) {
+        throw new Error(`Blocked ${channel} from an untrusted page.`);
+      }
+      return handler(...args);
+    });
+  }
+}
+
+/** One fixed backend call per channel. Ids are checked because they become part of a path. */
+function createHandlers(backend, nativeTheme) {
+  const inProject = (projectId, resource) => `/api/projects/${id(projectId)}/${resource}`;
+  return {
+    'backend:status': () => backend.status,
+    'backend:restart': () => backend.restart(),
+
+    // Also decides the title bar and the page's prefers-color-scheme.
+    'appearance:set-theme': (theme) => {
+      if (!['system', 'light', 'dark'].includes(theme)) throw new Error('Invalid theme.');
+      nativeTheme.themeSource = theme;
+    },
+
+    'projects:list': () => backend.request('GET', '/api/projects'),
+    'projects:create': (project) =>
+      backend.request('POST', '/api/projects', {
+        name: text(project?.name),
+        description: text(project?.description),
+      }),
+
+    'collections:list': (projectId) => backend.request('GET', inProject(projectId, 'collections')),
+    'collections:create': (projectId, name) =>
+      backend.request('POST', inProject(projectId, 'collections'), { name: text(name) }),
+    'collections:rename': (collectionId, name) =>
+      backend.request('PUT', `/api/collections/${id(collectionId)}`, { name: text(name) }),
+    'collections:delete': (collectionId) => backend.request('DELETE', `/api/collections/${id(collectionId)}`),
+
+    'requests:list': (projectId) => backend.request('GET', inProject(projectId, 'requests')),
+    'requests:get': (requestId) => backend.request('GET', `/api/requests/${id(requestId)}`),
+    'requests:create': (collectionId, request) =>
+      backend.request('POST', `/api/collections/${id(collectionId)}/requests`, requestInput(request)),
+    'requests:update': (requestId, request) =>
+      backend.request('PUT', `/api/requests/${id(requestId)}`, requestInput(request)),
+    'requests:delete': (requestId) => backend.request('DELETE', `/api/requests/${id(requestId)}`),
+    'requests:send': (environmentId, definition) =>
+      backend.request(
+        'POST',
+        '/api/requests/send',
+        { environmentId: environmentId == null ? null : id(environmentId), definition },
+        { timeoutMs: SEND_TIMEOUT_MS },
+      ),
+
+    'environments:list': (projectId) => backend.request('GET', inProject(projectId, 'environments')),
+    'environments:create': (projectId, environment) =>
+      backend.request('POST', inProject(projectId, 'environments'), environmentInput(environment)),
+    'environments:update': (environmentId, environment) =>
+      backend.request('PUT', `/api/environments/${id(environmentId)}`, environmentInput(environment)),
+    'environments:delete': (environmentId) => backend.request('DELETE', `/api/environments/${id(environmentId)}`),
+
+    'workflows:list': (projectId) => backend.request('GET', inProject(projectId, 'workflows')),
+    'workflows:get': (workflowId) => backend.request('GET', `/api/workflows/${id(workflowId)}`),
+    'workflows:create': (projectId, name) =>
+      backend.request('POST', inProject(projectId, 'workflows'), { name: text(name) }),
+    'workflows:update': (workflowId, workflow) =>
+      backend.request('PUT', `/api/workflows/${id(workflowId)}`, workflowInput(workflow)),
+    'workflows:delete': (workflowId) => backend.request('DELETE', `/api/workflows/${id(workflowId)}`),
+
+    'capture:state': (after) => backend.request('GET', `/api/capture?after=${count(after)}`),
+    'capture:change': (wanted) =>
+      backend.request('PUT', '/api/capture', { running: wanted?.running === true, wifi: wanted?.wifi === true }),
+    'capture:reset-pairing': () => backend.request('POST', '/api/capture/pairing'),
+    'capture:use-code': (code) => backend.request('PUT', '/api/capture/pairing', { code: text(code) }),
+    'capture:connect-address': (address) => backend.request('POST', '/api/capture/phones', { address: text(address) }),
+    'capture:connect-phone': (phoneId) => backend.request('PUT', `/api/capture/phones/${phone(phoneId)}`),
+    'capture:disconnect-phone': (phoneId) => backend.request('DELETE', `/api/capture/phones/${phone(phoneId)}`),
+    'capture:call': (callId) => backend.request('GET', `/api/capture/calls/${count(callId)}`),
+    'capture:clear': () => backend.request('DELETE', '/api/capture/calls'),
+  };
+}
+
+function isTrustedSender(frame, allowedOrigin) {
+  if (!frame || frame.parent) return false;
+  try {
+    // URL.origin is "null" for custom schemes, so compare scheme and host.
+    const url = new URL(frame.url);
+    return `${url.protocol}//${url.host}` === allowedOrigin;
+  } catch {
+    return false;
+  }
+}
+
+// The backend validates the nested content. These only fix which top-level fields can be sent.
+const requestInput = (request) => ({ name: text(request?.name), definition: request?.definition });
+const workflowInput = (workflow) => ({ name: text(workflow?.name), nodes: workflow?.nodes, edges: workflow?.edges });
+const environmentInput = (environment) => ({
+  name: text(environment?.name),
+  variables: environment?.variables,
+});
+
+function id(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/.test(value)) throw new Error('Invalid id.');
+  return value;
+}
+
+function phone(value) {
+  if (!/^[0-9a-f]{32}$/.test(value)) throw new Error('Invalid phone.');
+  return value;
+}
+
+function count(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid number.');
+  return value;
+}
+
+function text(value) {
+  return typeof value === 'string' ? value : '';
+}
+
+module.exports = { registerIpc, isTrustedSender };

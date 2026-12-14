@@ -1,0 +1,151 @@
+import { Smartphone } from 'lucide-react';
+import { useState } from 'react';
+import { CopyButton } from '@/components/CopyButton';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+
+const LIBRARY = `debugImplementation("com.flowforge:inspector-okhttp:0.1.0")
+releaseImplementation("com.flowforge:inspector-okhttp-noop:0.1.0")`;
+
+/**
+ * Connects apps on phones. Capture must be on, as there is no pairing code otherwise.
+ *
+ * @param capture what useCapture returns
+ */
+export function ConnectPanel({ capture }) {
+  const { wifi, port, pairingCode, phones } = capture.state;
+  return (
+    <div className="space-y-7">
+      <Section title="Phones">
+        {phones.length > 0 && (
+          <ul aria-label="Phones" className="divide-y rounded-md border">
+            {phones.map((phone) => (
+              <PhoneRow key={phone.id} phone={phone} capture={capture} />
+            ))}
+          </ul>
+        )}
+        {wifi ? (
+          <>
+            {phones.length === 0 && (
+              <p className="text-muted-foreground">Open the app on a phone in the same network. It appears here by itself.</p>
+            )}
+            <OneField
+              label="Phone's IP address"
+              placeholder="Or type the phone's IP address"
+              action="Connect"
+              onSubmit={capture.connectAddress}
+              done={(address) => `Asked ${address}. It connects as soon as the app is open there.`}
+            />
+          </>
+        ) : (
+          <>
+            <p className="text-muted-foreground">
+              Tick Wi-Fi above to connect without a cable. Over USB, or with an emulator, run this command and open the app:
+            </p>
+            <Code name="the command" code={`adb reverse tcp:${port} tcp:${port}`} />
+          </>
+        )}
+      </Section>
+
+      <Section title="App code">
+        <p className="text-muted-foreground">
+          FlowForge sees every app that was built with this code. To test someone else&apos;s app, paste its code here once.
+        </p>
+        <Code name="the code" code={pairingCode} />
+        <OneField label="Another code" placeholder="Paste the code of another app" action="Use" onSubmit={capture.useCode} />
+      </Section>
+
+      <details className="group">
+        <summary className="cursor-pointer font-medium">For developers: add FlowForge to an app, once</summary>
+        <div className="mt-3 space-y-3 text-muted-foreground">
+          <p>
+            Run <code>npm run build:inspector</code> in the FlowForge folder, add <code>mavenLocal()</code> to the app&apos;s
+            repositories, and add the library. Release builds get an empty version that captures nothing.
+          </p>
+          <Code name="the dependencies" code={LIBRARY} />
+          <p>Then add this to the OkHttpClient, after any other interceptor. Retrofit uses the same client.</p>
+          <Code name="the interceptor" code={`.addInterceptor(FlowForge.interceptor("My app", "${pairingCode}"))`} />
+          <p>
+            Give testers the APK and the code. Whoever has the code can see the app&apos;s calls, so keep it out of version
+            control. Apps that target Android 17 also need the ACCESS_LOCAL_NETWORK permission for Wi-Fi.
+          </p>
+          <p>
+            Did the code get into the wrong hands?
+            <Button variant="ghost" className="ml-1 h-7 px-2" onClick={capture.resetPairing}>
+              Make a new one
+            </Button>
+          </p>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function PhoneRow({ phone: { id, name, address, connected }, capture }) {
+  return (
+    <li className="flex h-10 items-center gap-2.5 pr-1.5 pl-3">
+      <Smartphone className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate">{name}</span>
+      <span className="text-xs text-muted-foreground">{address ?? 'USB'}</span>
+      <span className="flex-1" />
+      {connected && <span className="text-xs text-success">Connected</span>}
+      {!connected && (
+        <Button variant="outline" className="h-7 px-2.5" aria-label={`Connect ${name}`} onClick={() => capture.connectPhone(id)}>
+          Connect
+        </Button>
+      )}
+      {connected && address && (
+        <Button variant="ghost" className="h-7 px-2" aria-label={`Disconnect ${name}`} onClick={() => capture.disconnectPhone(id)}>
+          Disconnect
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/** @param done gives the text to show after it worked */
+function OneField({ label, placeholder, action, onSubmit, done }) {
+  const [value, setValue] = useState('');
+  const [message, setMessage] = useState(null);
+  const submit = async (event) => {
+    event.preventDefault();
+    setMessage(null);
+    if (await onSubmit(value.trim())) {
+      setMessage(done?.(value.trim()));
+      setValue('');
+    }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-1.5">
+      <div className="flex gap-2">
+        <Input aria-label={label} placeholder={placeholder} value={value} onChange={(event) => setValue(event.target.value)} />
+        <Button type="submit" variant="outline" disabled={!value.trim()}>
+          {action}
+        </Button>
+      </div>
+      {message && (
+        <p role="status" className="text-muted-foreground">
+          {message}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function Section({ title, children }) {
+  return (
+    <section aria-label={title} className="space-y-2.5">
+      <h3 className="font-medium">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Code({ name, code }) {
+  return (
+    <div className="flex items-start gap-1 rounded-md border bg-field py-1 pr-1 pl-3 text-foreground">
+      <pre className="min-w-0 flex-1 py-1 font-mono text-xs break-all whitespace-pre-wrap select-text">{code}</pre>
+      <CopyButton text={code} name={name} />
+    </div>
+  );
+}

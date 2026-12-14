@@ -1,0 +1,396 @@
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '@/App';
+import { fail, installWorkspaceBridge, SHOP } from '@/test/fakeBridge';
+
+const ORDERS = { id: 'orders', name: 'Orders' };
+const LIST = { id: 'list', collectionId: 'orders', name: 'List orders', definition: { url: 'http://x.test/orders' } };
+const CREATE = { id: 'create', collectionId: 'orders', name: 'Create order', definition: { method: 'POST' } };
+const SAVED = { projects: [SHOP], collections: [ORDERS], requests: [LIST, CREATE] };
+
+const RESPONSE = {
+  status: 200,
+  reason: 'OK',
+  headers: [{ name: 'content-type', value: 'application/json' }],
+  contentType: 'application/json',
+  body: '{"id":12345678901234567890}',
+  truncated: false,
+  sizeBytes: 27,
+  durationMs: 12,
+};
+
+describe('API client', () => {
+  let user;
+  beforeEach(() => {
+    user = userEvent.setup();
+  });
+
+  async function start(data) {
+    const bridge = installWorkspaceBridge(data);
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    if (data) await screen.findByRole('heading', { name: 'Collections' });
+    return bridge;
+  }
+  const url = () => screen.getByRole('textbox', { name: 'URL' });
+  const request = () => within(screen.getByRole('region', { name: 'Request' }));
+  const dialog = () => within(screen.getByRole('dialog'));
+  const tabs = () => within(screen.getByRole('list', { name: 'Open requests' })).getAllByRole('listitem');
+  const openRequest = async (label) => {
+    await user.click(await within(screen.getByRole('navigation', { name: 'Collections' })).findByRole('button', { name: label.replace(' ', '') })); // jsdom puts no space between the method and the name
+    await waitFor(() => expect(screen.getByLabelText('Request name')).toHaveValue(label.replace(/^\w+ /, '')));
+  };
+  const paste = (element, text) => {
+    const event = createEvent.paste(element, { clipboardData: { getData: () => text } });
+    fireEvent(element, event);
+  };
+  /** Asks the window to close, and says whether it would. */
+  const closeWindow = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    fireEvent(window, event);
+    return !event.defaultPrevented;
+  };
+
+  it('starts with an empty request that can be sent without a project', async () => {
+    const bridge = await start();
+    bridge.requests.send.mockResolvedValue({ ok: true, data: { url: 'http://x.test', response: RESPONSE, error: null } });
+    await user.type(url(), 'x.test{Enter}');
+
+    expect(await screen.findByTestId('response-status')).toHaveTextContent('200 OK');
+    expect(bridge.requests.send).toHaveBeenCalledWith(null, expect.objectContaining({ url: 'x.test' }));
+    expect(screen.getByLabelText('Response body')).toHaveValue('{\n  "id": 12345678901234567890\n}');
+    await user.click(screen.getByRole('button', { name: 'Raw' }));
+    expect(screen.getByLabelText('Response body')).toHaveValue(RESPONSE.body);
+  });
+
+  it('explains a request that got no response', async () => {
+    const bridge = await start();
+    bridge.requests.send.mockResolvedValue({
+      ok: true,
+      data: { url: null, response: null, error: { code: 'UNKNOWN_VARIABLES', message: 'These variables are not defined: token.' } },
+    });
+    await user.type(url(), 'x.test{Enter}');
+    expect(await screen.findByText('These variables are not defined: token.')).toBeInTheDocument();
+  });
+
+  describe('cURL', () => {
+    it('fills in an empty request from a pasted command, and opens another tab otherwise', async () => {
+      await start();
+      paste(url(), "curl -L http://x.test/a -H 'X-A: 1' -d '{\"b\":2}'");
+      expect(url()).toHaveValue('http://x.test/a');
+      expect(screen.getByLabelText('Method')).toHaveValue('POST');
+      expect(screen.getByLabelText('Request body')).toHaveValue('{"b":2}');
+      expect(screen.getByText(/without -L \(redirects are shown/)).toBeInTheDocument();
+
+      paste(document.body, 'curl http://x.test/b');
+      expect(tabs()).toHaveLength(2);
+      expect(url()).toHaveValue('http://x.test/b');
+      await user.click(screen.getByTitle('a'));
+      expect(url()).toHaveValue('http://x.test/a');
+    });
+
+    it('imports from the dialog, and explains a broken command', async () => {
+      await start();
+      await user.click(screen.getByRole('button', { name: 'Import cURL' }));
+      await user.click(dialog().getByLabelText('Command'));
+      await user.paste("curl 'http://x.test");
+      await user.click(dialog().getByRole('button', { name: 'Import' }));
+      expect(await dialog().findByText(/quote is not closed/)).toBeInTheDocument();
+
+      await user.click(dialog().getByLabelText('Command'));
+      await user.paste("'");
+      await user.click(dialog().getByRole('button', { name: 'Import' }));
+      await waitFor(() => expect(url()).toHaveValue('http://x.test'));
+    });
+
+    it('generates the command, with variables on request, and copies it', async () => {
+      await start({ ...SAVED, environments: [{ id: 'local', name: 'Local', variables: [{ name: 'host', value: 'x.test', secret: false }] }] });
+      await user.selectOptions(screen.getByLabelText('Environment'), 'Local');
+      await user.click(url());
+      await user.paste('http://{{host}}/a');
+      await user.click(screen.getByRole('tab', { name: 'cURL' }));
+      expect(screen.getByLabelText('cURL command')).toHaveTextContent("curl 'http://{{host}}/a'");
+
+      await user.click(screen.getByLabelText('Fill in variables'));
+      await user.selectOptions(screen.getByLabelText('Shell'), 'PowerShell 7');
+      await user.click(screen.getByRole('button', { name: 'Copy' }));
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      expect(await navigator.clipboard.readText()).toBe('curl.exe http://x.test/a');
+    });
+  });
+
+  describe('closing', () => {
+    it('closes an untouched tab without asking', async () => {
+      await start();
+      await user.keyboard('{Control>}t{/Control}');
+      expect(tabs()).toHaveLength(2);
+      await user.keyboard('{Control>}{Tab}{/Control}');
+      expect(within(tabs()[0]).getByRole('button', { current: true })).toBeInTheDocument();
+      await user.keyboard('{Control>}w{/Control}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(tabs()).toHaveLength(1);
+      expect(closeWindow()).toBe(true);
+    });
+
+    it('asks where to save a quick test, creating the project and collection', async () => {
+      const bridge = await start();
+      await user.type(url(), 'x.test/orders');
+      await user.click(screen.getByRole('button', { name: 'Close orders' }));
+      await user.clear(dialog().getByLabelText('New project name'));
+      await user.type(dialog().getByLabelText('New project name'), 'Payments');
+
+      // After a failure half way, trying again must not create the project twice.
+      bridge.collections.create.mockResolvedValueOnce(fail('Not valid.', { name: 'Bad collection name.' }));
+      await user.click(dialog().getByRole('button', { name: 'Save' }));
+      expect(await dialog().findByText('Bad collection name.')).toBeInTheDocument();
+      await user.click(dialog().getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(bridge.projects.create).toHaveBeenCalledOnce();
+      expect(bridge.state.collections).toMatchObject([{ name: 'Requests' }]);
+      expect(bridge.state.requests).toMatchObject([{ name: 'orders', definition: { url: 'x.test/orders' } }]);
+      expect(url()).toHaveValue('');
+      expect(await screen.findByRole('button', { name: 'GETorders' })).toBeInTheDocument();
+    });
+
+    it('offers the existing collections', async () => {
+      const bridge = await start({ ...SAVED, collections: [ORDERS, { id: 'users', name: 'Users' }] });
+      await user.type(url(), 'x.test/me');
+      await user.keyboard('{Control>}s{/Control}');
+      await waitFor(() => expect(dialog().getByRole('button', { name: 'Save' })).toBeEnabled());
+      await user.selectOptions(dialog().getByLabelText('Collection'), 'Users');
+      await user.click(dialog().getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByLabelText('Request name')).toHaveValue('me'));
+      expect(bridge.state.requests.at(-1)).toMatchObject({ collectionId: 'users', name: 'me' });
+      expect(screen.queryByRole('img', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+    });
+
+    it('never asks about an empty request', async () => {
+      await start();
+      await user.type(url(), 'x.test');
+      await user.clear(url());
+      await user.selectOptions(screen.getByLabelText('Method'), 'POST');
+      await user.click(screen.getByRole('tab', { name: 'cURL' }));
+      expect(closeWindow()).toBe(true);
+      await user.keyboard('{Control>}w{/Control}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('asks about all unsaved requests in one question when the window closes, every time', async () => {
+      const bridge = await start(SAVED);
+      const close = vi.spyOn(window, 'close').mockImplementation(() => {});
+      await openRequest('GET List orders');
+      await user.type(url(), '?x=1');
+      for (const name of ['first', 'second']) {
+        await user.keyboard('{Control>}t{/Control}');
+        await user.type(url(), `x.test/${name}`);
+      }
+
+      for (let time = 0; time < 3; time += 1) {
+        expect(closeWindow()).toBe(false);
+        expect(dialog().getByText('Save 3 requests before closing?')).toBeInTheDocument();
+        await user.click(dialog().getByRole('button', { name: 'Cancel' }));
+      }
+
+      expect(closeWindow()).toBe(false);
+      await user.click(dialog().getByRole('checkbox', { name: /first/ }));
+      await waitFor(() => expect(dialog().getByRole('button', { name: 'Save 2' })).toBeEnabled());
+      await user.click(dialog().getByRole('button', { name: 'Save 2' }));
+      await waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(bridge.state.requests[0].definition.url).toBe('http://x.test/orders?x=1');
+      expect(bridge.state.requests.slice(2)).toMatchObject([{ collectionId: 'orders', name: 'second' }]);
+    });
+
+    it('closes without saving only when told so, and asks again if the window stays open', async () => {
+      await start();
+      const close = vi.spyOn(window, 'close').mockImplementation(() => {});
+      await user.type(url(), 'x.test/a');
+      closeWindow();
+      await user.click(dialog().getByRole('button', { name: 'Don’t save' }));
+      expect(close).toHaveBeenCalledOnce();
+      expect(closeWindow()).toBe(true);
+      expect(closeWindow()).toBe(false);
+    });
+  });
+
+  describe('a first project that is shown before everything in it exists', () => {
+    const createSlowly = (methods) => {
+      const { create } = methods;
+      methods.create = vi.fn(async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return create(...args);
+      });
+    };
+
+    it('lists the saved request', async () => {
+      const bridge = await start();
+      createSlowly(bridge.requests);
+      await user.type(url(), 'x.test/slow');
+      await user.keyboard('{Control>}s{/Control}');
+      await user.click(dialog().getByRole('button', { name: 'Save' }));
+      const tree = await screen.findByRole('navigation', { name: 'Collections' });
+      expect(await within(tree).findByText('slow')).toBeInTheDocument();
+    });
+
+    it('selects the new environment', async () => {
+      const bridge = await start();
+      createSlowly(bridge.environments);
+      paste(url(), 'curl http://localhost:1/a');
+      await user.click(await screen.findByRole('button', { name: 'Set up' }));
+      await user.click(dialog().getByRole('button', { name: 'Create environment' }));
+      await waitFor(() => expect(screen.getByLabelText('Environment')).toHaveDisplayValue('Local'));
+    });
+  });
+
+  describe('suggested environment', () => {
+    const SENT = { ok: true, data: { url: 'http://localhost:8080/a', response: RESPONSE, error: null } };
+
+    it('creates an environment, and a project for it, from a request that worked', async () => {
+      const bridge = await start();
+      bridge.requests.send.mockResolvedValue(SENT);
+      await user.type(url(), 'http://localhost:8080/a');
+      expect(screen.queryByRole('button', { name: 'Set up' })).not.toBeInTheDocument();
+      await user.keyboard('{Enter}');
+      await user.click(await screen.findByRole('button', { name: 'Set up' }));
+      expect(dialog().getByLabelText('Environment name')).toHaveValue('Local');
+      await user.click(dialog().getByRole('button', { name: 'Create environment' }));
+
+      await waitFor(() => expect(url()).toHaveValue('{{baseUrl}}/a'));
+      expect(bridge.state.projects).toMatchObject([{ name: 'My project' }]);
+      expect(bridge.state.environments).toMatchObject([
+        { name: 'Local', variables: [{ name: 'baseUrl', value: 'http://localhost:8080', secret: false }] },
+      ]);
+      await waitFor(() => expect(screen.getByLabelText('Environment')).toHaveDisplayValue('Local'));
+    });
+
+    it('reuses an environment that knows the server, and adds only what is missing', async () => {
+      const variables = [{ name: 'host', value: 'http://x.test', secret: false }];
+      const bridge = await start({ ...SAVED, environments: [{ id: 'test', name: 'Test', variables }] });
+      paste(url(), "curl http://x.test/a -H 'Authorization: Bearer abc'");
+      await user.click(await screen.findByRole('button', { name: 'Set up' }));
+      expect(dialog().getByText('Already there')).toBeInTheDocument();
+      expect(dialog().queryByText('abc')).not.toBeInTheDocument();
+      await user.click(dialog().getByRole('button', { name: 'Use Test' }));
+
+      await waitFor(() => expect(url()).toHaveValue('{{host}}/a'));
+      expect(bridge.state.environments[0].variables).toEqual([...variables, { name: 'token', value: 'abc', secret: true }]);
+    });
+
+    it('does not offer it again for the same server after "Not now"', async () => {
+      await start();
+      paste(url(), 'curl http://x.test/a');
+      await user.click(await screen.findByRole('button', { name: 'Not now' }));
+      paste(document.body, 'curl http://x.test/b');
+      expect(url()).toHaveValue('http://x.test/b');
+      expect(screen.queryByRole('button', { name: 'Not now' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Set up variables' })).toBeInTheDocument();
+    });
+  });
+
+  it('edits, marks and saves a request', async () => {
+    const bridge = await start(SAVED);
+    await openRequest('GET List orders');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    await user.type(request().getByLabelText('Name 1'), 'page');
+    await user.type(request().getByLabelText('Value 1'), '2');
+    expect(screen.getByRole('img', { name: 'Unsaved changes' })).toBeInTheDocument();
+
+    await user.keyboard('{Control>}s{/Control}');
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Unsaved changes' })).not.toBeInTheDocument());
+    expect(bridge.state.requests[0].definition.params).toEqual([{ name: 'page', value: '2', enabled: true }]);
+  });
+
+  it('keeps unsaved edits while moving between requests and sections', async () => {
+    await start(SAVED);
+    await openRequest('GET List orders');
+    await user.type(url(), '?x=1');
+    await openRequest('POST Create order');
+    await user.keyboard('{Control>}2{/Control}');
+    await user.keyboard('{Control>}1{/Control}');
+    await openRequest('GET List orders');
+    expect(url()).toHaveValue('http://x.test/orders?x=1');
+  });
+
+  it('remembers the environment of a project', async () => {
+    localStorage.setItem('flowforge.environment.shop', 'local');
+    await start({ ...SAVED, environments: [{ id: 'local', name: 'Local', variables: [] }] });
+    expect(screen.getByLabelText('Environment')).toHaveValue('local');
+  });
+
+  it('hides credentials until asked, and accepts variables in JSON bodies', async () => {
+    await start();
+    await user.click(screen.getByRole('tab', { name: 'Headers & Auth' }));
+    expect(request().getByLabelText('Name 1')).toBeInTheDocument(); // the headers, in the same place
+    await user.selectOptions(screen.getByLabelText('Auth type'), 'Bearer token');
+    await user.type(screen.getByLabelText('Token'), 'abc');
+    expect(screen.getByLabelText('Token')).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('button', { name: 'Show value' }));
+    expect(screen.getByLabelText('Token')).toHaveAttribute('type', 'text');
+
+    await user.click(screen.getByRole('tab', { name: 'Body' }));
+    await user.selectOptions(screen.getByLabelText('Body type'), 'JSON');
+    await user.click(screen.getByLabelText('Request body'));
+    await user.paste('{"id": {{orderId}}}');
+    expect(screen.queryByText(/not valid JSON/)).not.toBeInTheDocument();
+    await user.paste('}');
+    expect(screen.getByText(/not valid JSON/)).toBeInTheDocument();
+  });
+
+  it('asks before deleting a collection and closes its requests', async () => {
+    const bridge = await start(SAVED);
+    await openRequest('GET List orders');
+    await user.click(screen.getByRole('button', { name: 'Options for Orders' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('the 2 requests inside');
+    await user.click(screen.getByRole('button', { name: 'Delete collection' }));
+
+    await waitFor(() => expect(screen.queryByLabelText('Request name')).not.toBeInTheDocument());
+    expect(bridge.state.collections).toHaveLength(0);
+  });
+
+  it('copies a variable ready to paste into a request', async () => {
+    const variables = [{ name: 'baseUrl', value: 'http://x.test', secret: false }];
+    await start({ ...SAVED, environments: [{ id: 'local', name: 'Local', variables }] });
+    await user.click(await screen.findByRole('button', { name: 'Environments' }));
+    await user.click(dialog().getByRole('button', { name: 'Copy {{baseUrl}}' }));
+    expect(await dialog().findByRole('button', { name: 'Copied {{baseUrl}}' })).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('{{baseUrl}}');
+    expect(dialog().getAllByRole('button', { name: /^Copy|^Copied/ })).toHaveLength(1); // not for the empty row
+  });
+
+  it('manages environments and shows errors beside the variable', async () => {
+    const bridge = await start(SAVED);
+    await user.click(screen.getByRole('button', { name: 'Environments' }));
+    await user.type(dialog().getByLabelText('Name'), 'Local');
+    await user.type(dialog().getByLabelText('Variable 1'), 'my token');
+    await user.type(dialog().getByLabelText('Value 1'), 's3cret');
+    await user.click(dialog().getByLabelText('Secret 1'));
+
+    bridge.environments.create.mockResolvedValueOnce(fail('Not valid.', { 'variables[0].name': 'Bad name.' }));
+    await user.click(dialog().getByRole('button', { name: 'Create environment' }));
+    expect(await dialog().findByText('Bad name.')).toBeInTheDocument();
+
+    await user.clear(dialog().getByLabelText('Variable 1'));
+    await user.type(dialog().getByLabelText('Variable 1'), 'token');
+    await user.click(dialog().getByRole('button', { name: 'Create environment' }));
+    await waitFor(() =>
+      expect(bridge.state.environments).toMatchObject([
+        { name: 'Local', variables: [{ name: 'token', value: 's3cret', secret: true }] },
+      ]),
+    );
+
+    await user.click(await dialog().findByRole('button', { name: 'Delete' }));
+    await user.click(dialog().getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() => expect(bridge.state.environments).toHaveLength(0));
+  });
+
+  it('applies the chosen theme', async () => {
+    const bridge = await start();
+    expect(bridge.appearance.setTheme).toHaveBeenLastCalledWith('dark');
+    await user.keyboard('{Control>}8{/Control}');
+    await user.click(screen.getByLabelText('Light'));
+    expect(bridge.appearance.setTheme).toHaveBeenLastCalledWith('light');
+  });
+});

@@ -1,0 +1,43 @@
+/* React Flow's own look, with the app's colours. */
+@import '@xyflow/react/dist/style.css';
+
+.react-flow.react-flow {
+  color-scheme: inherit;
+  --xy-background-color: var(--color-background);
+  --xy-background-pattern-color: var(--color-border);
+  --xy-edge-stroke: var(--color-input);
+  --xy-edge-stroke-width: 1.5;
+  --xy-edge-stroke-selected: var(--color-primary);
+  --xy-connectionline-stroke: var(--color-primary);
+  --xy-edge-label-background-color: var(--color-background);
+  --xy-edge-label-color: var(--color-muted-foreground);
+  --xy-attribution-background-color: transparent;
+  --xy-controls-button-background-color: var(--color-popover);
+  --xy-controls-button-background-color-hover: var(--color-accent);
+  --xy-controls-button-color: var(--color-foreground);
+  --xy-controls-button-color-hover: var(--color-foreground);
+  --xy-controls-button-border-color: var(--color-border);
+}
+
+/* The step inside shows focus and selection. */
+.react-flow__node:focus-visible {
+  outline: none;
+}
+
+.react-flow .react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--color-background);
+  background: var(--color-muted-foreground);
+}
+
+/* A larger area to grab than what is drawn. */
+.react-flow .react-flow__handle::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.react-flow .react-flow__handle:hover {
+  background: var(--color-primary);
+}

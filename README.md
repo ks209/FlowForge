@@ -1,0 +1,100 @@
+# FlowForge
+
+A local-first desktop app for building, testing and simulating API workflows.
+
+**Status:** Milestones 1 (desktop foundation), 2 (API client) and 3 (workflow builder and network inspector) are built.
+Workflows can be built and saved, but not run yet. The inspector has not been tried on an Android device yet. What comes next is in [the plan](docs/plan.md). You can test a request at once or from a
+cURL command, organise requests in the collections of a project, define environments with variables and secrets, and send requests and inspect the responses.
+The other sections of the app are labelled "Not built yet".
+
+## Requirements
+
+- **Java 21 JDK.** The scripts look in `FLOWFORGE_JAVA_HOME`, `JAVA_HOME` and the usual install folders, and also
+  accept the JDK bundled with IntelliJ IDEA. A different default Java on your PATH does not matter.
+- **Node.js.** Node 24 or newer is recommended. With an older version, use `npm run setup` rather than
+  `npm install`: it installs with the Node version pinned in `package.json`, which the other scripts then use.
+- Maven is not required. The wrapper in `apps/backend` supplies it.
+
+## Commands
+
+Run these from the repository root.
+
+| Command | What it does |
+|---|---|
+| `npm run setup` | Installs npm dependencies. |
+| `npm run build` | Builds the backend JAR and the renderer. |
+| `npm start` | Runs the app from those builds. |
+| `npm run dev` | Runs the app with hot reload for the renderer. Needs the JAR: run `npm run build:backend` first, and again after changing Java code. |
+| `npm test` | Runs the backend, Electron, React and inspector tests. |
+| `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository. |
+| `npm run inspector:sample -- "<pairing code>"` | Runs a sample app, to try the inspector without a phone. |
+| `npm run test:e2e` | Builds everything, then drives the real app. Windows open while it runs. |
+
+## Using the API client
+
+The app opens on an empty request. Enter a URL and press Ctrl+Enter. No project is needed.
+
+- **cURL:** paste a command into the URL field, or use the Import cURL button. The cURL tab shows any request as a
+  command for Bash, Command Prompt or PowerShell 7. Parts that cannot be imported, such as files, are listed.
+- **Open requests** are listed in the sidebar. Closing an unsaved one asks for a project and collection to keep it in.
+  Closing the window asks about all unsaved ones in one question. Empty requests are never asked about.
+- **Environments** belong to a project and hold variables such as `baseUrl`. Mark tokens and passwords as secret.
+  Write `{{baseUrl}}` anywhere in the URL, parameters, headers, credentials or body, or copy it with the button next to
+  the variable.
+  After a request works, or when you paste cURL, the app offers to move its address and credentials into one.
+- **Settings** has the theme and the list of keyboard shortcuts.
+
+## Building workflows
+
+Open **Workflows** and create one. Click a step, press its number (1 to 7), or drag it onto the canvas. A new step goes
+below the selected one and is connected to it. Select a step to change its settings, and press Esc to leave a field.
+
+- Drag from a dot under a step to the dot on top of another to connect them. Loops are refused.
+- Delete removes what is selected. Ctrl+Z and Ctrl+Y undo and redo.
+- Everything is saved as you go. Steps that still need something are marked.
+
+## Inspecting an Android app
+
+Open **Inspector** and press **Start capture**. Phones in the same network that run an app with the
+FlowForge library appear in a list: connect by a click, or type the phone's IP address. USB works too. The calls then appear
+as they happen, HTTPS included. Testers need only the app's debug APK and its code. **Open as request** puts a call into the API client, to edit, send or save it.
+Captured calls are kept in memory only, the latest 1,000. See [the library's README](packages/inspector/README.md).
+
+## Limits of the API client
+
+Not supported yet: file uploads, following redirects (the 3xx response is shown), custom timeouts (the limit is
+30 seconds), cancelling a request, compressed responses that you request with `Accept-Encoding`, and setting headers
+the HTTP client controls, such as `Host`. Responses are cut off at 5 MB, and only the
+latest 30 stay in memory. Requests that are not saved are gone once the app closes.
+
+## Running only the backend
+
+To run `FlowForgeApplication` from an IDE, set these environment variables in its run configuration. The backend
+refuses to start without them.
+
+| Variable | Value |
+|---|---|
+| `FLOWFORGE_DATA_DIR` | A folder for test data, such as `C:\temp\flowforge` |
+| `FLOWFORGE_AUTH_TOKEN` | Any text of 32 characters or more. Send it in the `X-FlowForge-Token` header. |
+| `FLOWFORGE_ENCRYPTION_KEY` | 32 random bytes in Base64. Keep the same value to keep reading saved secrets. |
+| `SERVER_PORT` | Optional, such as `8080`. Otherwise the port is random and appears in the log. |
+
+## Where data lives
+
+On Windows, `%APPDATA%\FlowForge\data` holds `flowforge.db` and `logs\backend.log`.
+Beside it, `credentials.key` unlocks saved secrets. It works only for the Windows user who created it, so a copy of
+the folder on another computer opens without the secrets.
+Set `FLOWFORGE_USER_DATA_DIR` to use another folder during development.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `apps/backend` | Spring Boot application |
+| `apps/desktop/electron` | Main process, backend process manager and preload |
+| `apps/desktop/renderer` | React interface |
+| `apps/desktop/e2e` | End-to-end tests |
+| `packages` | Reserved for shared code, pending |
+| `scripts` | Build and run helpers |
+
+See [docs/architecture.md](docs/architecture.md) for how the parts fit together and why.

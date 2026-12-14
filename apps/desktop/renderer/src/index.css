@@ -1,0 +1,129 @@
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import 'tailwindcss';
+
+/*
+ * shadcn/ui token names, each with a light and a dark value. Electron's nativeTheme decides which applies.
+ * "canvas" is the window itself, and "background" the panels on it.
+ */
+@theme {
+  --font-sans: 'Geist Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', Consolas, ui-monospace, monospace;
+
+  --color-canvas: light-dark(#eceef2, #0b0c0f);
+  --color-background: light-dark(#ffffff, #14161a);
+  --color-foreground: light-dark(#1a1d23, #e8eaee);
+  --color-field: light-dark(#ffffff, #0f1114);
+  --color-popover: light-dark(#ffffff, #1a1d22);
+  --color-popover-foreground: light-dark(#1a1d23, #e8eaee);
+  --color-muted: light-dark(#f4f5f8, #1a1d22);
+  --color-muted-foreground: light-dark(#5b6270, #969daa);
+  --color-accent: light-dark(#e2e5ec, #242831);
+  --color-accent-foreground: light-dark(#1a1d23, #f5f6f8);
+  --color-border: light-dark(#dcdfe6, #252931);
+  --color-input: light-dark(#c6cbd5, #353b46);
+  --color-primary: light-dark(#2b5fe3, #6f9bff);
+  --color-primary-foreground: light-dark(#ffffff, #07122c);
+  --color-ring: light-dark(#2b5fe3, #6f9bff);
+  --color-destructive: light-dark(#c5303a, #f47c82);
+  --color-success: light-dark(#147a45, #5fcf91);
+  --color-warning: light-dark(#8a5a00, #e8b75a);
+  --color-info: light-dark(#0b7285, #5cc8dc);
+  --color-violet: light-dark(#6f42c1, #b9a0f5);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  :root {
+    color-scheme: light dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-[13px] text-foreground antialiased;
+    user-select: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 5px;
+    background: var(--color-input) content-box;
+  }
+
+  /* Native selects, styled by the page instead of by Windows. */
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    align-items: center;
+    cursor: default;
+  }
+
+  select::picker-icon {
+    content: '';
+    width: 6px;
+    height: 6px;
+    margin: 0 4px 3px auto;
+    border: solid currentcolor;
+    border-width: 0 1.5px 1.5px 0;
+    opacity: 0.6;
+    rotate: 45deg;
+  }
+
+  ::picker(select) {
+    margin: 4px 0;
+    padding: 4px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-popover);
+    color: var(--color-popover-foreground);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  }
+
+  option {
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: 5px;
+  }
+
+  option::checkmark {
+    display: none;
+  }
+
+  option:checked {
+    font-weight: 600;
+  }
+
+  option:hover,
+  option:focus-visible {
+    outline: none;
+    background: var(--color-accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

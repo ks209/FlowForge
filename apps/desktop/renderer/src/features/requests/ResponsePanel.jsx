@@ -1,0 +1,170 @@
+import { LoaderCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CodeEditor } from '@/components/CodeEditor';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatJson } from '@/lib/json';
+import { cn } from '@/lib/utils';
+
+/**
+ * @param result  the backend's SendResult. It may be null only while sending.
+ * @param request a captured request to show beside the response: { headers, body }. Hides credentials in both.
+ */
+export function ResponsePanel({ sending = false, result, request }) {
+  return (
+    <section aria-label="Response" aria-busy={sending} className="flex h-full min-h-0 flex-col">
+      {sending ? (
+        <p role="status" className="flex items-center gap-2 p-4 text-muted-foreground">
+          <LoaderCircle className="size-4 animate-spin" /> Waiting for the response…
+        </p>
+      ) : result.forgotten ? (
+        <p className="p-4 text-muted-foreground">This response was cleared to save memory. Send the request again to see it.</p>
+      ) : (
+        <>
+          {result.error && (
+            <div role="alert" className="space-y-1 p-4 select-text">
+              <p className="font-medium text-destructive">
+                {result.response ? 'The response was not read to its end' : 'The request got no response'}
+              </p>
+              <p>{result.error.message}</p>
+              {result.url && <p className="font-mono text-xs break-all text-muted-foreground">{result.url}</p>}
+            </div>
+          )}
+          {(result.response || request) && <Parts url={result.url} response={result.response} request={request} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Parts({ url, response, request }) {
+  const [raw, setRaw] = useState(false);
+  const [part, setPart] = useState(response ? 'body' : 'request');
+  const shown = part === 'body' ? response?.body : part === 'request' ? request.body?.text : null;
+  const isJson = useMemo(() => Boolean(shown) && formatJson(shown) !== null, [shown]);
+
+  return (
+    <Tabs value={part} onValueChange={setPart} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-4 border-b pr-4">
+        <TabsList aria-label="Response parts" className="border-b-0">
+          {response && (
+            <>
+              <TabsTrigger value="body">Body</TabsTrigger>
+              <TabsTrigger value="headers" count={response.headers.length}>
+                Headers
+              </TabsTrigger>
+            </>
+          )}
+          {request && <TabsTrigger value="request">Request</TabsTrigger>}
+        </TabsList>
+        {isJson && (
+          <Button variant="ghost" aria-pressed={raw} onClick={() => setRaw(!raw)}>
+            {raw ? 'Formatted' : 'Raw'}
+          </Button>
+        )}
+        {response && (
+          <p className="ml-auto flex shrink-0 items-center gap-3 tabular-nums" title={url}>
+            <span data-testid="response-status" className={cn('rounded-md px-2 py-0.5 font-semibold', statusColor(response.status))}>
+              {response.status} {response.reason}
+            </span>
+            <span className="text-muted-foreground">{response.durationMs} ms</span>
+            <span className="text-muted-foreground">{formatSize(response.sizeBytes)}</span>
+          </p>
+        )}
+      </div>
+      {response && (
+        <>
+          <TabsContent value="body" className="flex flex-col overflow-hidden">
+            <Body label="Response body" raw={raw} text={response.body} contentType={response.contentType} truncated={response.truncated} empty="The response has no body." />
+          </TabsContent>
+          <TabsContent value="headers">
+            <HeaderTable headers={response.headers} hideCredentials={Boolean(request)} />
+          </TabsContent>
+        </>
+      )}
+      {request && (
+        <TabsContent value="request" className="flex flex-col overflow-hidden">
+          <div className={cn('shrink-0 overflow-auto', request.body && 'max-h-1/2')}>
+            <HeaderTable headers={request.headers} hideCredentials />
+          </div>
+          {request.body ? (
+            <Body label="Request body" raw={raw} {...request.body} empty="The request has an empty body." />
+          ) : (
+            <p className="p-4 text-muted-foreground">The request has no body.</p>
+          )}
+        </TabsContent>
+      )}
+    </Tabs>
+  );
+}
+
+/** @param text null when the body is binary */
+function Body({ label, raw, text, contentType, truncated, empty }) {
+  const formatted = useMemo(() => (text === null ? null : formatJson(text)), [text]);
+  if (text === null) {
+    return (
+      <p className="p-4 text-muted-foreground">
+        The body is binary{contentType ? ` (${contentType})` : ''} and cannot be shown as text.
+      </p>
+    );
+  }
+  if (text === '') return <p className="p-4 text-muted-foreground">{empty}</p>;
+  return (
+    <>
+      {truncated && (
+        <p className="shrink-0 px-4 py-2 text-warning">The body is too large. Only the first {formatSize(text.length)} are shown.</p>
+      )}
+      <div className="min-h-0 flex-1">
+        <CodeEditor
+          ariaLabel={label}
+          readOnly
+          language={formatted !== null ? 'json' : languageOf(contentType)}
+          value={raw || formatted === null ? text : formatted}
+        />
+      </div>
+    </>
+  );
+}
+
+const CREDENTIAL = /authorization|cookie|token|secret|password|api-?key/i;
+
+function HeaderTable({ headers, hideCredentials = false }) {
+  const [shown, setShown] = useState(!hideCredentials);
+  const hidden = (name) => !shown && CREDENTIAL.test(name);
+  return (
+    <>
+      <table className="w-full table-fixed text-left font-mono text-xs select-text">
+        <tbody>
+          {headers.map(({ name, value }, index) => (
+            <tr key={index} className="border-b border-border/60 align-top">
+              <th className="w-64 px-4 py-1.5 font-normal break-all text-muted-foreground">{name}</th>
+              <td className="py-1.5 pr-4 break-all">{hidden(name) ? '••••••••' : value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {headers.some(({ name }) => hidden(name)) && (
+        <Button variant="ghost" className="mx-2 my-1 h-7 px-2" onClick={() => setShown(true)}>
+          Show credentials
+        </Button>
+      )}
+    </>
+  );
+}
+
+export function statusColor(status) {
+  if (status >= 500) return 'bg-destructive/12 text-destructive';
+  if (status >= 400) return 'bg-warning/12 text-warning';
+  return status >= 300 ? 'bg-info/12 text-info' : 'bg-success/12 text-success';
+}
+
+function languageOf(contentType) {
+  if (/html/i.test(contentType ?? '')) return 'html';
+  return /xml/i.test(contentType ?? '') ? 'xml' : 'plaintext';
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

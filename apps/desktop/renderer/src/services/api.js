@@ -1,0 +1,33 @@
+/** A failed backend call. `fields` maps field names to messages when validation failed. */
+export class ApiError extends Error {
+  constructor({ code, message, fields }) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.fields = fields ?? {};
+  }
+}
+
+/** Wraps a group of bridge operations so that each returns its data or throws an ApiError. */
+function wrap(group, names) {
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      async (...args) => {
+        const result = await window.flowforge[group][name](...args);
+        if (!result.ok) throw new ApiError(result.error);
+        return result.data;
+      },
+    ]),
+  );
+}
+
+// window.flowforge is the restricted bridge defined in electron/preload.js.
+export const api = {
+  projects: wrap('projects', ['list', 'create']),
+  collections: wrap('collections', ['list', 'create', 'rename', 'delete']),
+  requests: wrap('requests', ['list', 'get', 'create', 'update', 'delete', 'send']),
+  environments: wrap('environments', ['list', 'create', 'update', 'delete']),
+  workflows: wrap('workflows', ['list', 'get', 'create', 'update', 'delete']),
+  capture: wrap('capture', ['state', 'change', 'resetPairing', 'useCode', 'connectAddress', 'connectPhone', 'disconnectPhone', 'call', 'clear']),
+};

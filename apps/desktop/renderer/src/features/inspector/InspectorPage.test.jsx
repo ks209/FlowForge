@@ -1,0 +1,177 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { App } from '@/App';
+import { fail, installWorkspaceBridge } from '@/test/fakeBridge';
+import { capturedRequest } from './capturedRequest';
+
+const call = (id, fields) => ({
+  id,
+  app: 'Shop',
+  method: 'GET',
+  url: `https://api.test/items/${id}?a=1`,
+  startedAt: 0,
+  durationMs: 12,
+  requestHeaders: [{ name: 'Authorization', value: 'Bearer abc' }],
+  requestBody: null,
+  response: {
+    status: 200,
+    reason: 'OK',
+    headers: [{ name: 'Set-Cookie', value: 'session=1' }, { name: 'X-A', value: 'plain' }],
+    contentType: 'application/json',
+    body: '{"ok":true}',
+    truncated: false,
+    sizeBytes: 11,
+    durationMs: 12,
+  },
+  error: null,
+  ...fields,
+});
+
+describe('Network inspector', () => {
+  let user;
+  beforeEach(() => {
+    user = userEvent.setup();
+    localStorage.clear();
+  });
+
+  const start = async (data) => {
+    const bridge = installWorkspaceBridge(data);
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Network Inspector' }));
+    const button = screen.getByRole('button', { name: 'Start capture' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await screen.findByRole('button', { name: 'Stop' });
+    return bridge;
+  };
+  const calls = () => within(screen.getByRole('list', { name: 'Calls' })).getAllByRole('button');
+
+  it('connects phones over Wi-Fi, from the list or by their address', async () => {
+    const bridge = await start();
+    expect(bridge.capture.change).toHaveBeenLastCalledWith({ running: true, wifi: false });
+    expect(screen.getByText('Waiting for an app…')).toBeInTheDocument();
+    expect(screen.getByText('adb reverse tcp:47321 tcp:47321')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Wi-Fi'));
+    expect(bridge.capture.change).toHaveBeenLastCalledWith({ running: true, wifi: true });
+
+    const phone = { id: 'a1', name: 'Shop · Pixel 7', address: '192.168.1.5', connected: false };
+    bridge.state.capture.phones = [phone];
+    await user.click(await screen.findByRole('button', { name: 'Connect Shop · Pixel 7' }, { timeout: 3000 }));
+    expect(bridge.capture.connectPhone).toHaveBeenCalledWith('a1');
+    bridge.state.capture.phones = [{ ...phone, connected: true }];
+    await user.click(await screen.findByRole('button', { name: 'Disconnect Shop · Pixel 7' }, { timeout: 3000 }));
+    expect(bridge.capture.disconnectPhone).toHaveBeenCalledWith('a1');
+
+    await user.type(screen.getByLabelText("Phone's IP address"), '192.168.1.9{Enter}');
+    expect(bridge.capture.connectAddress).toHaveBeenCalledWith('192.168.1.9');
+    expect(await screen.findByText(/Asked 192\.168\.1\.9/)).toBeInTheDocument();
+
+    bridge.capture.connectAddress.mockResolvedValue(fail('Enter an IP address, such as 192.168.1.20.'));
+    await user.type(screen.getByLabelText("Phone's IP address"), 'phone{Enter}');
+    expect(await screen.findByText(/Enter an IP address/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Phone's IP address")).toHaveValue('phone');
+    await new Promise((resolve) => setTimeout(resolve, 900)); // It stays, although the list was read again.
+    expect(screen.getByText(/Enter an IP address/)).toBeInTheDocument();
+  });
+
+  it('uses the code of another app', async () => {
+    const bridge = await start();
+    await user.type(screen.getByLabelText('Another code'), 'flowforge:1:47321:other{Enter}');
+    expect(bridge.capture.useCode).toHaveBeenCalledWith('flowforge:1:47321:other');
+    await user.click(await screen.findByText(/For developers/));
+    await user.click(screen.getByRole('button', { name: 'Copy the interceptor' }));
+    expect(await navigator.clipboard.readText()).toBe(
+      '.addInterceptor(FlowForge.interceptor("My app", "flowforge:1:47321:other"))',
+    );
+  });
+
+  it('follows calls as they arrive, newest first, and filters them', async () => {
+    const bridge = await start({ captured: [call(1)] });
+    bridge.state.capture.phones = [{ id: 'a1', name: 'Shop', address: null, connected: true }];
+    expect(await screen.findByText('Connected: Shop')).toBeInTheDocument();
+    bridge.state.captured = [
+      ...bridge.state.captured,
+      call(2, { method: 'POST', response: { ...call(2).response, status: 404 } }),
+      call(3, { response: null, error: 'UnknownHostException' }),
+    ];
+    await waitFor(() => expect(calls()).toHaveLength(3), { timeout: 3000 });
+    expect(calls().map((row) => row.textContent)).toEqual([
+      expect.stringContaining('/items/3?a=1'),
+      expect.stringContaining('404'),
+      expect.stringContaining('/items/1?a=1'),
+    ]);
+    expect(bridge.capture.state).toHaveBeenLastCalledWith(expect.any(Number));
+    await user.type(screen.getByLabelText('Filter calls'), 'post 404');
+    expect(calls()).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Clear the list' }));
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Calls' })).not.toBeInTheDocument());
+  });
+
+  it('starts over when the backend has restarted', async () => {
+    const bridge = await start({ captured: [call(7), call(8)] });
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    bridge.state.captured = [call(1)];
+    await waitFor(() => expect(calls()).toHaveLength(1), { timeout: 3000 });
+  });
+
+  it('hides credentials until asked, and opens a call as a request', async () => {
+    const requestBody = { contentType: 'application/json', text: '{"item":"tea"}', sizeBytes: 14, truncated: false };
+    await start({ captured: [call(1, { method: 'POST', requestBody })] });
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await user.click(calls()[0]);
+    expect(await screen.findByLabelText('Response body')).toHaveValue('{\n  "ok": true\n}');
+    await user.click(screen.getByRole('tab', { name: /Headers/ }));
+    expect(screen.getByText('plain')).toBeInTheDocument();
+    expect(screen.queryByText('session=1')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Request' }));
+    expect(screen.queryByText('Bearer abc')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show credentials' }));
+    expect(screen.getByText('Bearer abc')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Open as request' }));
+    expect(screen.getByLabelText('URL')).toHaveValue('https://api.test/items/1');
+    expect(screen.getByLabelText('Method')).toHaveValue('POST');
+  });
+
+  it('shows why a call failed, with its request', async () => {
+    await start({ captured: [call(1, { response: null, error: 'UnknownHostException: api.test' })] });
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await user.click(calls()[0]);
+    expect(await screen.findByText('UnknownHostException: api.test')).toBeInTheDocument();
+    expect(screen.getByText('Authorization')).toBeInTheDocument();
+  });
+
+  it('says why capture could not start', async () => {
+    const bridge = installWorkspaceBridge();
+    bridge.capture.change.mockResolvedValue(fail('Port 47321 is used by another program.'));
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Network Inspector' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start capture' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Start capture' }));
+    expect(await screen.findByText('Port 47321 is used by another program.')).toBeInTheDocument();
+  });
+});
+
+describe('capturedRequest', () => {
+  it('keeps the query, credentials and body where they can be edited', () => {
+    const requestBody = { contentType: 'application/json', text: '{"a":1}', sizeBytes: 7, truncated: false };
+    const headers = [{ name: 'Content-Type', value: 'application/json' }, ...call(1).requestHeaders];
+    const { definition, notes } = capturedRequest(call(1, { method: 'PUT', requestBody, requestHeaders: headers }));
+    expect(notes).toEqual([]);
+    expect(definition).toMatchObject({
+      method: 'PUT',
+      url: 'https://api.test/items/1',
+      params: [{ name: 'a', value: '1' }],
+      headers: [],
+      auth: { type: 'BEARER', token: 'abc' },
+      body: { type: 'JSON', text: '{"a":1}' },
+    });
+  });
+
+  it('says what could not be carried over', () => {
+    const body = { contentType: 'image/png', text: null, sizeBytes: 7, truncated: false };
+    expect(capturedRequest(call(1, { method: 'POST', requestBody: body })).notes).toEqual(['the body, which is not text']);
+  });
+});

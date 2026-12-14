@@ -1,0 +1,121 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadEncryptionKey } from '../encryption-key.js';
+import { isTrustedSender, registerIpc } from '../ipc.js';
+import { ORIGIN, createRendererHandler } from '../renderer-protocol.js';
+
+describe('IPC', () => {
+  const trusted = { senderFrame: { url: `${ORIGIN}/`, parent: null } };
+
+  function register() {
+    const handlers = {};
+    const backend = { status: { state: 'ready' }, restart: vi.fn(), request: vi.fn(async () => ({ ok: true })) };
+    const nativeTheme = { themeSource: 'system' };
+    registerIpc({
+      ipcMain: { handle: (channel, handler) => (handlers[channel] = handler) },
+      backend,
+      nativeTheme,
+      allowedOrigin: ORIGIN,
+    });
+    return { handlers, backend, nativeTheme };
+  }
+
+  it('exposes exactly the operations offered by the preload script', async () => {
+    const preload = await readFile(new URL('../preload.js', import.meta.url), 'utf8');
+    const offered = [...preload.matchAll(/operation\('([^']+)'\)/g)].map((match) => match[1]);
+    expect(Object.keys(register().handlers).sort()).toEqual(offered.sort());
+  });
+
+  it('refuses ids that could change the path', () => {
+    const { handlers, backend } = register();
+    for (const id of ['../projects', 'a/b', '', null, { toString: () => 'x' }]) {
+      expect(() => handlers['requests:get'](trusted, id)).toThrow('Invalid id');
+    }
+    expect(backend.request).not.toHaveBeenCalled();
+  });
+
+  it('accepts only known themes', () => {
+    const { handlers, nativeTheme } = register();
+    handlers['appearance:set-theme'](trusted, 'light');
+    expect(nativeTheme.themeSource).toBe('light');
+    expect(() => handlers['appearance:set-theme'](trusted, 'pink')).toThrow('Invalid theme');
+  });
+
+  it('forwards only known project fields, as text', async () => {
+    const { handlers, backend } = register();
+    await handlers['projects:create'](trusted, { name: 'A', description: { nested: 1 }, id: 'x' });
+    expect(backend.request).toHaveBeenCalledWith('POST', '/api/projects', { name: 'A', description: '' });
+  });
+
+  it('blocks other pages and embedded frames', () => {
+    const { handlers, backend } = register();
+    expect(() => handlers['projects:list']({ senderFrame: { url: 'https://example.com/', parent: null } })).toThrow(
+      'untrusted',
+    );
+    expect(backend.request).not.toHaveBeenCalled();
+    expect(isTrustedSender({ url: `${ORIGIN}/`, parent: {} }, ORIGIN)).toBe(false);
+    expect(isTrustedSender(null, ORIGIN)).toBe(false);
+  });
+});
+
+describe('renderer protocol', () => {
+  let base;
+  let handler;
+
+  beforeAll(async () => {
+    base = await mkdtemp(path.join(tmpdir(), 'flowforge-protocol-'));
+    await mkdir(path.join(base, 'dist'));
+    await writeFile(path.join(base, 'dist', 'index.html'), '<p>hi</p>');
+    await writeFile(path.join(base, 'secret.txt'), 'secret');
+    handler = createRendererHandler(path.join(base, 'dist'));
+  });
+  afterAll(() => rm(base, { recursive: true }));
+
+  it('serves the page with a content security policy', async () => {
+    const response = await handler({ url: `${ORIGIN}/` });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+  });
+
+  it.each(['/..%2Fsecret.txt', '/..%5Csecret.txt', '/missing.js'])('does not serve %s', async (file) => {
+    expect((await handler({ url: ORIGIN + file })).status).toBe(404);
+  });
+});
+
+describe('encryption key', () => {
+  let dir;
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'flowforge-key-'));
+  });
+  afterAll(() => rm(dir, { recursive: true }));
+
+  // Reversible stand-in for the operating system's encryption.
+  const safeStorage = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (text) => Buffer.from(text).reverse(),
+    decryptStringAsync: async (data) => ({ result: Buffer.from(data).reverse().toString(), shouldReEncrypt: false }),
+  };
+
+  it('creates a key once, stores it encrypted and reuses it', async () => {
+    const file = path.join(dir, 'nested', 'credentials.key');
+    const key = await loadEncryptionKey(file, safeStorage);
+    expect(Buffer.from(key, 'base64')).toHaveLength(32);
+    expect((await readFile(file)).toString()).not.toContain(key);
+    expect(await loadEncryptionKey(file, safeStorage)).toBe(key);
+  });
+
+  it('keeps an unreadable key file and explains the problem', async () => {
+    const file = path.join(dir, 'foreign.key');
+    await writeFile(file, 'other user');
+    const failing = { ...safeStorage, decryptStringAsync: async () => Promise.reject(new Error('bad')) };
+    await expect(loadEncryptionKey(file, failing)).rejects.toThrow('cannot be read');
+    expect((await readFile(file)).toString()).toBe('other user');
+  });
+
+  it('refuses to work without operating system encryption', async () => {
+    const unavailable = { ...safeStorage, isAsyncEncryptionAvailable: async () => false };
+    await expect(loadEncryptionKey(path.join(dir, 'x'), unavailable)).rejects.toThrow('not available');
+  });
+});
