@@ -1,6 +1,6 @@
 import { STEP_TYPES } from './stepTypes';
 
-export const STEP_DRAG_TYPE = 'application/x-flowforge-step';
+export const STEP_DRAG_TYPE = 'application/x-reqo-step';
 
 /** The steps that can be added, by clicking, by their number key or by dragging them onto the canvas. */
 export function StepPalette({ onAdd }) {

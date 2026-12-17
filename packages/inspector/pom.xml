@@ -3,15 +3,14 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>com.flowforge</groupId>
+  <groupId>com.reqo</groupId>
   <artifactId>inspector</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
   <packaging>pom</packaging>
-  <name>FlowForge Inspector</name>
+  <name>Reqo Inspector</name>
 
   <modules>
     <module>okhttp</module>
-    <module>okhttp-noop</module>
     <module>sample</module>
   </modules>
 

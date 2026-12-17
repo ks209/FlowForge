@@ -1,6 +1,6 @@
 {
-  "name": "@flowforge/desktop",
-  "productName": "FlowForge",
+  "name": "@reqo/desktop",
+  "productName": "Reqo",
   "version": "0.1.0",
   "private": true,
   "main": "electron/main.js",

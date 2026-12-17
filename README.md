@@ -1,4 +1,4 @@
-# FlowForge
+# Reqo
 
 A local-first desktop app for building, testing and simulating API workflows.
 
@@ -9,7 +9,7 @@ The other sections of the app are labelled "Not built yet".
 
 ## Requirements
 
-- **Java 21 JDK.** The scripts look in `FLOWFORGE_JAVA_HOME`, `JAVA_HOME` and the usual install folders, and also
+- **Java 21 JDK.** The scripts look in `REQO_JAVA_HOME`, `JAVA_HOME` and the usual install folders, and also
   accept the JDK bundled with IntelliJ IDEA. A different default Java on your PATH does not matter.
 - **Node.js.** Node 24 or newer is recommended. With an older version, use `npm run setup` rather than
   `npm install`: it installs with the Node version pinned in `package.json`, which the other scripts then use.
@@ -26,7 +26,7 @@ Run these from the repository root.
 | `npm start` | Runs the app from those builds. |
 | `npm run dev` | Runs the app with hot reload for the renderer. Needs the JAR: run `npm run build:backend` first, and again after changing Java code. |
 | `npm test` | Runs the backend, Electron, React and inspector tests. |
-| `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository. |
+| `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository, to try changes before a release. |
 | `npm run inspector:sample -- "<pairing code>"` | Runs a sample app, to try the inspector without a phone. |
 | `npm run test:e2e` | Builds everything, then drives the real app. Windows open while it runs. |
 
@@ -56,8 +56,15 @@ below the selected one and is connected to it. Select a step to change its setti
 ## Inspecting an Android app
 
 Open **Inspector** and press **Start capture**. Phones in the same network that run an app with the
-FlowForge library appear in a list: connect by a click, or type the phone's IP address. USB works too. The calls then appear
-as they happen, HTTPS included. Testers need only the app's debug APK and its code. **Open as request** puts a call into the API client, to edit, send or save it.
+Reqo library appear in a list: connect by a click, or type the phone's IP address. USB works too. The calls then appear
+as they happen, HTTPS included. Testers need only the app's debug APK and its code.
+
+- Filter by text, by outcome (2xx to 5xx, failed) and by app. Up and down move through the calls.
+- **Pause** freezes the list while capture goes on, to read without it moving.
+- **Open as request** puts a call into the API client to edit or send it, and **Save request** keeps it in a collection.
+- Copy a call's URL, response body or cURL command, and export the calls shown as a HAR file, with or without credentials.
+
+Apps add the library with one dependency from JitPack, `com.github.ks209:Reqo`, for every build type.
 Captured calls are kept in memory only, the latest 1,000. See [the library's README](packages/inspector/README.md).
 
 ## Limits of the API client
@@ -69,22 +76,22 @@ latest 30 stay in memory. Requests that are not saved are gone once the app clos
 
 ## Running only the backend
 
-To run `FlowForgeApplication` from an IDE, set these environment variables in its run configuration. The backend
+To run `ReqoApplication` from an IDE, set these environment variables in its run configuration. The backend
 refuses to start without them.
 
 | Variable | Value |
 |---|---|
-| `FLOWFORGE_DATA_DIR` | A folder for test data, such as `C:\temp\flowforge` |
-| `FLOWFORGE_AUTH_TOKEN` | Any text of 32 characters or more. Send it in the `X-FlowForge-Token` header. |
-| `FLOWFORGE_ENCRYPTION_KEY` | 32 random bytes in Base64. Keep the same value to keep reading saved secrets. |
+| `REQO_DATA_DIR` | A folder for test data, such as `C:\temp\reqo` |
+| `REQO_AUTH_TOKEN` | Any text of 32 characters or more. Send it in the `X-Reqo-Token` header. |
+| `REQO_ENCRYPTION_KEY` | 32 random bytes in Base64. Keep the same value to keep reading saved secrets. |
 | `SERVER_PORT` | Optional, such as `8080`. Otherwise the port is random and appears in the log. |
 
 ## Where data lives
 
-On Windows, `%APPDATA%\FlowForge\data` holds `flowforge.db` and `logs\backend.log`.
+On Windows, `%APPDATA%\Reqo\data` holds `reqo.db` and `logs\backend.log`.
 Beside it, `credentials.key` unlocks saved secrets. It works only for the Windows user who created it, so a copy of
 the folder on another computer opens without the secrets.
-Set `FLOWFORGE_USER_DATA_DIR` to use another folder during development.
+Set `REQO_USER_DATA_DIR` to use another folder during development.
 
 ## Layout
 

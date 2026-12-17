@@ -4,7 +4,7 @@ const operation = (channel) => (...args) => ipcRenderer.invoke(channel, ...args)
 
 // The renderer's whole view of the system. Each entry is one fixed operation: there is no way to
 // name a channel, URL or file from the page, and the backend address and token never reach it.
-contextBridge.exposeInMainWorld('flowforge', {
+contextBridge.exposeInMainWorld('reqo', {
   backend: {
     getStatus: operation('backend:status'),
     restart: operation('backend:restart'),
@@ -58,5 +58,7 @@ contextBridge.exposeInMainWorld('flowforge', {
     disconnectPhone: operation('capture:disconnect-phone'),
     call: operation('capture:call'),
     clear: operation('capture:clear'),
+    calls: operation('capture:calls'),
+    export: operation('capture:export'),
   },
 });

@@ -19,7 +19,7 @@ export function BackendNotice({ status }) {
           <p className="font-medium">The local backend is not running</p>
           <p className="mt-1 text-muted-foreground select-text">{status.error}</p>
         </div>
-        <Button variant="outline" onClick={() => window.flowforge.backend.restart()}>
+        <Button variant="outline" onClick={() => window.reqo.backend.restart()}>
           Start it again
         </Button>
       </div>

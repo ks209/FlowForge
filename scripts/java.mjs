@@ -26,7 +26,7 @@ function children(directory, suffix = '') {
 function candidates() {
   const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
   return [
-    process.env.FLOWFORGE_JAVA_HOME,
+    process.env.REQO_JAVA_HOME,
     process.env.JAVA_HOME,
     ...children(join(programFiles, 'Eclipse Adoptium')),
     ...children(join(programFiles, 'Java')),
@@ -45,8 +45,8 @@ export function requireJavaHome() {
   const home = candidates().find(isRequiredJdk);
   if (!home) {
     console.error(
-      `FlowForge needs a Java ${REQUIRED} JDK and none was found.\n` +
-        'Install one, such as Eclipse Temurin 21, or set FLOWFORGE_JAVA_HOME to its folder.',
+      `Reqo needs a Java ${REQUIRED} JDK and none was found.\n` +
+        'Install one, such as Eclipse Temurin 21, or set REQO_JAVA_HOME to its folder.',
     );
     process.exit(1);
   }

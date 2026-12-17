@@ -14,7 +14,7 @@ function wrap(group, names) {
     names.map((name) => [
       name,
       async (...args) => {
-        const result = await window.flowforge[group][name](...args);
+        const result = await window.reqo[group][name](...args);
         if (!result.ok) throw new ApiError(result.error);
         return result.data;
       },
@@ -22,12 +22,12 @@ function wrap(group, names) {
   );
 }
 
-// window.flowforge is the restricted bridge defined in electron/preload.js.
+// window.reqo is the restricted bridge defined in electron/preload.js.
 export const api = {
   projects: wrap('projects', ['list', 'create']),
   collections: wrap('collections', ['list', 'create', 'rename', 'delete']),
   requests: wrap('requests', ['list', 'get', 'create', 'update', 'delete', 'send']),
   environments: wrap('environments', ['list', 'create', 'update', 'delete']),
   workflows: wrap('workflows', ['list', 'get', 'create', 'update', 'delete']),
-  capture: wrap('capture', ['state', 'change', 'resetPairing', 'useCode', 'connectAddress', 'connectPhone', 'disconnectPhone', 'call', 'clear']),
+  capture: wrap('capture', ['state', 'change', 'resetPairing', 'useCode', 'connectAddress', 'connectPhone', 'disconnectPhone', 'call', 'clear', 'calls', 'export']),
 };

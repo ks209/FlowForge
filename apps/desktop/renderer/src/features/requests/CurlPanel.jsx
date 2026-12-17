@@ -8,7 +8,7 @@ import { createResolver } from '@/lib/variables';
 
 /** The request as a cURL command, always up to date. `variables` come from the selected environment. */
 export function CurlPanel({ definition, variables }) {
-  const [storedShell, setShell] = useStoredState('flowforge.curl-shell');
+  const [storedShell, setShell] = useStoredState('reqo.curl-shell');
   const shell = SHELLS.some(([id]) => id === storedShell) ? storedShell : 'bash';
   const [filled, setFilled] = useState(false);
   const [copy, setCopy] = useState(null); // { command, worked }, so the message goes away when the command changes

@@ -314,7 +314,7 @@ describe('API client', () => {
   });
 
   it('remembers the environment of a project', async () => {
-    localStorage.setItem('flowforge.environment.shop', 'local');
+    localStorage.setItem('reqo.environment.shop', 'local');
     await start({ ...SAVED, environments: [{ id: 'local', name: 'Local', variables: [] }] });
     expect(screen.getByLabelText('Environment')).toHaveValue('local');
   });

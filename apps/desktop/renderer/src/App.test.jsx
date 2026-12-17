@@ -31,7 +31,7 @@ function installBridge({ status = READY, projects = [] } = {}) {
       create: vi.fn(async (input) => ({ ok: true, data: project(input.name) })),
     },
   };
-  window.flowforge = bridge;
+  window.reqo = bridge;
   return { ...bridge, pushStatus: (next) => act(() => listeners.forEach((listener) => listener(next))) };
 }
 

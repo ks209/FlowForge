@@ -162,8 +162,10 @@ export function createRequestStore() {
     importDefinition(key, definition, note) {
       const fields = { definition, note, part: firstPart(definition), imported: true, result: null };
       const tab = tabs.get(key);
-      if (tab && !tab.requestId && !unsaved.has(key)) store.patch(key, fields);
-      else store.add(fields);
+      if (!tab || tab.requestId || unsaved.has(key)) return store.add(fields);
+      store.patch(key, fields);
+      store.activate(key);
+      return key;
     },
 
     /** Saves a request to the place it already has, or a quick test to the given one. */

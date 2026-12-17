@@ -2,7 +2,7 @@ const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 
 const SCHEME = 'app';
-const ORIGIN = `${SCHEME}://flowforge`;
+const ORIGIN = `${SCHEME}://reqo`;
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -27,14 +27,14 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-/** Serves the built renderer from app://flowforge, which gives it a real origin and CSP, unlike file://. */
+/** Serves the built renderer from app://reqo, which gives it a real origin and CSP, unlike file://. */
 function createRendererHandler(rootDir) {
   const root = path.resolve(rootDir);
   return async (request) => {
     const { pathname, host } = new URL(request.url);
     const relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).slice(1);
     const file = path.resolve(root, relative);
-    if (host !== 'flowforge' || !file.startsWith(root + path.sep)) {
+    if (host !== 'reqo' || !file.startsWith(root + path.sep)) {
       return new Response('Not found', { status: 404 });
     }
     try {

@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { fail, installWorkspaceBridge } from '@/test/fakeBridge';
 import { capturedRequest } from './capturedRequest';
@@ -77,12 +77,12 @@ describe('Network inspector', () => {
 
   it('uses the code of another app', async () => {
     const bridge = await start();
-    await user.type(screen.getByLabelText('Another code'), 'flowforge:1:47321:other{Enter}');
-    expect(bridge.capture.useCode).toHaveBeenCalledWith('flowforge:1:47321:other');
+    await user.type(screen.getByLabelText('Another code'), 'reqo:1:47321:other{Enter}');
+    expect(bridge.capture.useCode).toHaveBeenCalledWith('reqo:1:47321:other');
     await user.click(await screen.findByText(/For developers/));
     await user.click(screen.getByRole('button', { name: 'Copy the interceptor' }));
     expect(await navigator.clipboard.readText()).toBe(
-      '.addInterceptor(FlowForge.interceptor("My app", "flowforge:1:47321:other"))',
+      '.addInterceptor(Reqo.interceptor("My app", "reqo:1:47321:other", BuildConfig.DEBUG))',
     );
   });
 
@@ -133,6 +133,81 @@ describe('Network inspector', () => {
     await user.click(screen.getByRole('button', { name: 'Open as request' }));
     expect(screen.getByLabelText('URL')).toHaveValue('https://api.test/items/1');
     expect(screen.getByLabelText('Method')).toHaveValue('POST');
+  });
+
+  it('saves a call as a request', async () => {
+    await start({ captured: [call(1, { method: 'POST' })] });
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await user.click(calls()[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save request' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save request' });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByLabelText('URL')).toHaveValue('https://api.test/items/1');
+  });
+
+  it('filters by outcome and app, and moves through the calls with the keys', async () => {
+    await start({
+      captured: [
+        call(1),
+        call(2, { app: 'Bank', response: { ...call(2).response, status: 404 } }),
+        call(3, { response: null, error: 'Timeout' }),
+      ],
+    });
+    await waitFor(() => expect(calls()).toHaveLength(3));
+    await user.click(screen.getByRole('button', { name: /^4xx/ }));
+    expect(calls()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: /^Failed/ }));
+    expect(calls()[0]).toHaveTextContent('Failed');
+    await user.click(screen.getByRole('button', { name: /^All/ }));
+    await user.selectOptions(screen.getByLabelText('App'), 'Bank');
+    expect(calls()).toHaveLength(1);
+    await user.selectOptions(screen.getByLabelText('App'), '');
+
+    await user.click(calls()[0]);
+    await user.keyboard('{ArrowDown}');
+    expect(calls()[1]).toHaveAttribute('aria-current', 'true');
+    await user.keyboard('{Home}');
+    expect(calls()[0]).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('pauses the list while capture goes on', async () => {
+    const bridge = await start({ captured: [call(1)] });
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Pause the list' }));
+    bridge.state.captured = [...bridge.state.captured, call(2)];
+    expect(await screen.findByText(/1 new call\. Show them/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(calls()).toHaveLength(1);
+    await user.click(screen.getByText(/Show them/));
+    expect(calls()).toHaveLength(2);
+  });
+
+  it('exports the calls shown as HAR, with or without credentials', async () => {
+    const bridge = await start({ captured: [call(1), call(2, { method: 'POST' })] });
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    await user.type(screen.getByLabelText('Filter calls'), 'post');
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Export as HAR, without credentials' }));
+    expect(await screen.findByText('Exported 1 call.')).toBeInTheDocument();
+    expect(bridge.capture.calls).toHaveBeenCalledWith([2]);
+    const har = JSON.parse(bridge.capture.export.mock.calls[0][0]);
+    expect(har.log.entries).toHaveLength(1);
+    expect(har.log.entries[0].request).toMatchObject({ method: 'POST', queryString: [{ name: 'a', value: '1' }] });
+    expect(har.log.entries[0].request.headers).toEqual([{ name: 'Authorization', value: '(left out)' }]);
+    expect(har.log.entries[0].response.content.text).toBe('{"ok":true}');
+  });
+
+  it('copies a call as cURL', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await start({ captured: [call(1)] });
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    await user.click(calls()[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy as cURL' }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("curl 'https://api.test/items/1?a=1'"));
+    expect(await screen.findByText('Copied the cURL command')).toBeInTheDocument();
   });
 
   it('shows why a call failed, with its request', async () => {

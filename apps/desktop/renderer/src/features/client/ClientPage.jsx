@@ -27,14 +27,14 @@ import { SaveDialog } from './SaveDialog';
 
 const NONE = [];
 const NO_SHORTCUTS = {};
-const environmentKey = (projectId) => `flowforge.environment.${projectId ?? 'none'}`;
+const environmentKey = (projectId) => `reqo.environment.${projectId ?? 'none'}`;
 
 /**
  * Tests requests in tabs, and keeps them in a project's collections. Nothing needs a project until it is saved.
  *
  * @param store the open requests, from createRequestStore. Other sections can add to it.
  */
-export function ClientPage({ active, store, backendStatus, projectState, project, onSelectProject }) {
+export function ClientPage({ active, store, backendStatus, projectState, project, onSelectProject, saveKey, onSaveAsked }) {
   const ready = backendStatus.state === 'ready';
   const { data, error, load } = useWorkspace(project?.id ?? null, ready);
   useStore(store, () => store.version);
@@ -44,7 +44,7 @@ export function ClientPage({ active, store, backendStatus, projectState, project
   const [notice, setNotice] = useState(null);
   const urlRef = useRef(null);
   const mayQuit = useRef(false);
-  const sidebarLayout = useDefaultLayout({ id: 'flowforge.sidebar', storage: localStorage });
+  const sidebarLayout = useDefaultLayout({ id: 'reqo.sidebar', storage: localStorage });
 
   const keys = store.visibleKeys(project?.id);
   const tab = useStore(store, () => {
@@ -110,6 +110,16 @@ export function ClientPage({ active, store, backendStatus, projectState, project
     if (saving.closing) closeTabs(saving.keys);
     load();
   };
+
+  // Another section, such as the inspector, opened a request here and asked to save it.
+  useEffect(() => {
+    if (!active || !saveKey) return;
+    onSaveAsked();
+    if (!store.get(saveKey)) return;
+    store.activate(saveKey);
+    setDialog(null);
+    setSaving({ keys: [saveKey], closing: false });
+  }, [active, saveKey, onSaveAsked, store]);
 
   const unsaved = useStore(store, () => store.unsavedCount > 0);
   useCloseGuard(unsaved, mayQuit, () => {
@@ -345,13 +355,13 @@ function RequestView({
   onReviewSuggestions,
   children,
 }) {
-  const [position, setPosition] = useStoredState('flowforge.response-position');
+  const [position, setPosition] = useStoredState('reqo.response-position');
   const below = position === 'below';
-  const splitLayout = useDefaultLayout({ id: `flowforge.response-${below ? 'below' : 'beside'}`, storage: localStorage });
+  const splitLayout = useDefaultLayout({ id: `reqo.response-${below ? 'below' : 'beside'}`, storage: localStorage });
   const { definition } = tab;
   const answered = tab.sending || tab.result !== null;
   // Offered once the request has proved useful, and not again for a server where the answer was "Not now".
-  const [storedDismissals, setDismissals] = useStoredState('flowforge.suggestions-dismissed');
+  const [storedDismissals, setDismissals] = useStoredState('reqo.suggestions-dismissed');
   const dismissals = storedDismissals?.split(' ') ?? NONE;
   const address = suggestions.find(({ id }) => id === 'url')?.value;
   const offer = address && (tab.imported || tab.result?.response) && !dismissals.includes(address);

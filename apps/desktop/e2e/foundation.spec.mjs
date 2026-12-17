@@ -25,8 +25,8 @@ test('creates a project that survives a restart, and shuts the backend down grac
   const dataDir = path.join(userDataDir, 'data');
   expect(readFileSync(path.join(dataDir, 'logs', 'backend.log'), 'utf8')).toContain('closed the control pipe');
   // SQLite removes its write-ahead log only when the database is closed cleanly.
-  expect(existsSync(path.join(dataDir, 'flowforge.db'))).toBe(true);
-  expect(existsSync(path.join(dataDir, 'flowforge.db-wal'))).toBe(false);
+  expect(existsSync(path.join(dataDir, 'reqo.db'))).toBe(true);
+  expect(existsSync(path.join(dataDir, 'reqo.db-wal'))).toBe(false);
 
   const second = await launch(userDataDir);
   await openSection(second.page, 'Projects');
@@ -64,7 +64,7 @@ test('isolates the page from Node and the backend token', async ({}, testInfo) =
   const exposed = await page.evaluate(() => ({
     require: typeof window.require,
     process: typeof window.process,
-    bridge: Object.keys(window.flowforge).sort(),
+    bridge: Object.keys(window.reqo).sort(),
   }));
   expect(exposed).toMatchObject({ require: 'undefined', process: 'undefined', bridge: ['appearance', 'backend', 'capture', 'collections', 'environments', 'projects', 'requests', 'workflows'] });
   const blocked = await page.evaluate(() => fetch('http://127.0.0.1:1/').then(() => false, () => true));

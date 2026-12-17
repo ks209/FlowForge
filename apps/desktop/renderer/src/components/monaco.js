@@ -61,20 +61,20 @@ function defineTheme(name, base, colors, { key, string, number, keyword, variabl
   });
 }
 defineTheme(
-  'flowforge-dark',
+  'reqo-dark',
   'vs-dark',
   { 'editor.background': '#14161a', 'editorLineNumber.foreground': '#4d5563' },
   { key: 'A9C4FF', string: '8FD6AC', number: 'E8B75A', keyword: 'B9A0F5', variable: '6F9BFF' },
 );
 defineTheme(
-  'flowforge-light',
+  'reqo-light',
   'vs',
   { 'editor.background': '#ffffff', 'editorLineNumber.foreground': '#a3aab8' },
   { key: '1F3F94', string: '147A45', number: '8A5A00', keyword: '6F42C1', variable: '2B5FE3' },
 );
 
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
-const applyTheme = () => monaco.editor.setTheme(prefersDark.matches ? 'flowforge-dark' : 'flowforge-light');
+const applyTheme = () => monaco.editor.setTheme(prefersDark.matches ? 'reqo-dark' : 'reqo-light');
 prefersDark.addEventListener('change', applyTheme);
 applyTheme();
 

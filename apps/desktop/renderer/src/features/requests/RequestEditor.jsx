@@ -1,3 +1,4 @@
+import { Code } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AuthEditor } from './AuthEditor';
 import { BodyEditor } from './BodyEditor';
@@ -21,7 +22,10 @@ export function RequestEditor({ definition, part, variables, onChange, onPartCha
         <TabsTrigger value="headers" count={active(definition.headers)} marked={definition.auth.type !== 'NONE'}>
           Headers & Auth
         </TabsTrigger>
-        <TabsTrigger value="curl">cURL</TabsTrigger>
+        <TabsTrigger value="curl" className="ml-auto" title="The request as a cURL command">
+          <Code className="size-3.5" />
+          cURL
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="params" className="p-2">
         <KeyValueEditor label="Query parameters" rows={definition.params} onChange={(params) => set({ params })} />

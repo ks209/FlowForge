@@ -7,18 +7,18 @@ React page  --IPC-->  Electron main process  --HTTP, 127.0.0.1-->  Spring Boot  
 (sandboxed)           (BackendManager)            (startup token)
 ```
 
-The page never calls the backend itself. It uses `window.flowforge`, a fixed list of operations defined in
+The page never calls the backend itself. It uses `window.reqo`, a fixed list of operations defined in
 `electron/preload.js`. The main process checks the sender, then makes the HTTP request. The backend's port and token
 therefore stay out of the page, and its content security policy allows no network access.
 
 ## Backend process contract
 
-1. Electron creates a random 256-bit token and starts the JAR with `FLOWFORGE_DATA_DIR`, `FLOWFORGE_AUTH_TOKEN`,
-   `FLOWFORGE_ENCRYPTION_KEY` and `FLOWFORGE_DESKTOP_MANAGED=true` in its environment. Arguments are avoided because process listings show them.
+1. Electron creates a random 256-bit token and starts the JAR with `REQO_DATA_DIR`, `REQO_AUTH_TOKEN`,
+   `REQO_ENCRYPTION_KEY` and `REQO_DESKTOP_MANAGED=true` in its environment. Arguments are avoided because process listings show them.
 2. Spring Boot binds to `127.0.0.1` on port 0, so the operating system picks a free port without a race.
-3. When ready, it prints `FLOWFORGE_READY port=<port>`. Electron then calls `/api/health`, which also queries the
+3. When ready, it prints `REQO_READY port=<port>`. Electron then calls `/api/health`, which also queries the
    database, before reporting the backend as ready. Startup is limited to 60 seconds.
-4. Every request needs the token in `X-FlowForge-Token`. Anything else gets a 401.
+4. Every request needs the token in `X-Reqo-Token`. Anything else gets a 401.
 5. Electron closes the backend's stdin to ask for a graceful shutdown, and forces it to stop after 10 seconds. If
    Electron itself dies, the operating system closes the same pipe, so the backend still exits.
 6. If the backend crashes while running, it is restarted up to twice with a new token. After that the app shows the
@@ -47,7 +47,7 @@ so the tables for mocks and executions do not exist yet. Never edit a migration 
 ## Sending requests
 
 `POST /api/requests/send` takes a request as edited, saved or not, and an optional environment. A failed send is a
-normal result with a code and a message, because the call to FlowForge itself worked.
+normal result with a code and a message, because the call to Reqo itself worked.
 
 1. `VariableInterpolator` replaces `{{name}}`. Values may refer to other variables. Unknown names are collected and
    reported together, and nothing is sent.
@@ -69,9 +69,9 @@ response carries those problems. The execution engine must refuse to run a workf
 
 `packages/inspector` is a library for Android apps. It sends each finished call as JSON to the `capture` module.
 
-- `CaptureListener` is a WebSocket server on a port of its own (47321, or `FLOWFORGE_CAPTURE_PORT`). It can only add calls to
+- `CaptureListener` is a WebSocket server on a port of its own (47321, or `REQO_CAPTURE_PORT`). It can only add calls to
   `CaptureStore`: it has no access to the API, which stays on `127.0.0.1` with its own token.
-- It is off whenever FlowForge starts. It listens on `127.0.0.1` for USB, where `adb reverse` leads, and on every network
+- It is off whenever Reqo starts. It listens on `127.0.0.1` for USB, where `adb reverse` leads, and on every network
   interface only while Wi-Fi is chosen.
 - The phone always opens the connection, but over Wi-Fi only when a computer asks. So one APK works for any number of testers.
   The app announces itself by UDP broadcast every 3 seconds, to the same port number. `PhoneFinder` lists what it hears, and

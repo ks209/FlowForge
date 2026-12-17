@@ -26,7 +26,7 @@ component. An app is not tied to one computer: testers share its code and connec
 Checked on the desktop with a real OkHttp app, HTTPS and a pinned certificate. Still to check on a phone or emulator: USB,
 Wi-Fi, and that a release build contains the empty version only.
 
-See the HTTP and HTTPS traffic of your own Android app in FlowForge, without a proxy or certificates to install.
+See the HTTP and HTTPS traffic of your own Android app in Reqo, without a proxy or certificates to install.
 
 **On the phone:** a small Android library for debug builds. It is an OkHttp interceptor, which also covers Retrofit. It
 runs inside the app, so it sees HTTPS requests and responses as plain data, also when the app pins certificates. It sends
@@ -54,7 +54,7 @@ normal request, then edited, sent again and saved.
 
 - A sample app's HTTPS calls show up live, over USB and over Wi-Fi.
 - It works with an app that pins certificates.
-- The app behaves the same when FlowForge is closed or the connection drops.
+- The app behaves the same when Reqo is closed or the connection drops.
 - A device without the pairing token is refused.
 - A release build contains the no-op version only.
 

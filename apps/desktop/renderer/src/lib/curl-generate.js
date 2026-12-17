@@ -14,7 +14,7 @@ const STYLES = {
 };
 
 /**
- * Writes the cURL command that sends the same request as FlowForge does (see RequestAssembler in the backend).
+ * Writes the cURL command that sends the same request as Reqo does (see RequestAssembler in the backend).
  *
  * @param shell   "bash", "cmd" or "powershell"
  * @param resolve replaces variables in a text. By default they are left as {{name}}.

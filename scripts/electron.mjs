@@ -16,7 +16,7 @@ export function requireBuilt(path, command) {
 
 /** Starts the desktop app and resolves with its exit code. */
 export function runElectron(extraEnv = {}) {
-  const env = { ...process.env, FLOWFORGE_JAVA_HOME: requireJavaHome(), ...extraEnv };
+  const env = { ...process.env, REQO_JAVA_HOME: requireJavaHome(), ...extraEnv };
   // Some editors export this, and it would make Electron run as plain Node.
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(requireFromDesktop('electron'), [desktopDir], { env, stdio: 'inherit' });

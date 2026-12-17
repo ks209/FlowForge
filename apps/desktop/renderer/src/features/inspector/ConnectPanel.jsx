@@ -4,8 +4,9 @@ import { CopyButton } from '@/components/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-const LIBRARY = `debugImplementation("com.flowforge:inspector-okhttp:0.1.0")
-releaseImplementation("com.flowforge:inspector-okhttp-noop:0.1.0")`;
+const VERSION = 'v0.2.0';
+const REPOSITORY = `maven("https://jitpack.io")`;
+const LIBRARY = `implementation("com.github.ks209:Reqo:${VERSION}")`;
 
 /**
  * Connects apps on phones. Capture must be on, as there is no pairing code otherwise.
@@ -49,22 +50,26 @@ export function ConnectPanel({ capture }) {
 
       <Section title="App code">
         <p className="text-muted-foreground">
-          FlowForge sees every app that was built with this code. To test someone else&apos;s app, paste its code here once.
+          Reqo sees every app that was built with this code. To test someone else&apos;s app, paste its code here once.
         </p>
         <Code name="the code" code={pairingCode} />
         <OneField label="Another code" placeholder="Paste the code of another app" action="Use" onSubmit={capture.useCode} />
       </Section>
 
       <details className="group">
-        <summary className="cursor-pointer font-medium">For developers: add FlowForge to an app, once</summary>
+        <summary className="cursor-pointer font-medium">For developers: add Reqo to an app, once</summary>
         <div className="mt-3 space-y-3 text-muted-foreground">
           <p>
-            Run <code>npm run build:inspector</code> in the FlowForge folder, add <code>mavenLocal()</code> to the app&apos;s
-            repositories, and add the library. Release builds get an empty version that captures nothing.
+            Add JitPack to the repositories in the app&apos;s <code>settings.gradle.kts</code>:
           </p>
-          <Code name="the dependencies" code={LIBRARY} />
-          <p>Then add this to the OkHttpClient, after any other interceptor. Retrofit uses the same client.</p>
-          <Code name="the interceptor" code={`.addInterceptor(FlowForge.interceptor("My app", "${pairingCode}"))`} />
+          <Code name="the repository" code={REPOSITORY} />
+          <p>Add the library, one dependency for every build type:</p>
+          <Code name="the dependency" code={LIBRARY} />
+          <p>
+            Then add this to the OkHttpClient, after any other interceptor. Retrofit uses the same client. With{' '}
+            <code>BuildConfig.DEBUG</code>, release builds capture nothing and open no connection.
+          </p>
+          <Code name="the interceptor" code={`.addInterceptor(Reqo.interceptor("My app", "${pairingCode}", BuildConfig.DEBUG))`} />
           <p>
             Give testers the APK and the code. Whoever has the code can see the app&apos;s calls, so keep it out of version
             control. Apps that target Android 17 also need the ACCESS_LOCAL_NETWORK permission for Wi-Fi.

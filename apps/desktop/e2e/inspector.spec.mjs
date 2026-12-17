@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { requireJavaHome } from '../../../scripts/java.mjs';
 import { backendState, copiedBy, launch, openSection } from './app.mjs';
 
-// Not the usual port, so that a FlowForge in use is left alone.
+// Not the usual port, so that a Reqo in use is left alone.
 const CAPTURE_PORT = '47399';
 const sampleDir = path.resolve(import.meta.dirname, '../../../packages/inspector/sample/target');
 
@@ -12,7 +12,7 @@ const sampleDir = path.resolve(import.meta.dirname, '../../../packages/inspector
 function startSampleApp(pairingCode) {
   const classpath = [path.join(sampleDir, 'classes'), path.join(sampleDir, 'lib', '*')].join(path.delimiter);
   const java = path.join(requireJavaHome(), 'bin', 'java');
-  const app = spawn(java, ['-cp', classpath, 'com.flowforge.inspector.sample.SampleApp', pairingCode]);
+  const app = spawn(java, ['-cp', classpath, 'com.reqo.inspector.sample.SampleApp', pairingCode]);
   const sample = { output: '', stop: () => app.kill() };
   app.stdout.on('data', (data) => (sample.output += data));
   app.stderr.on('data', (data) => (sample.output += data));
@@ -20,7 +20,7 @@ function startSampleApp(pairingCode) {
 }
 
 test('shows the HTTPS calls of an app live, and opens one as a request', async ({}, testInfo) => {
-  const { app, page } = await launch(testInfo.outputPath('user-data'), { FLOWFORGE_CAPTURE_PORT: CAPTURE_PORT });
+  const { app, page } = await launch(testInfo.outputPath('user-data'), { REQO_CAPTURE_PORT: CAPTURE_PORT });
   await expect(backendState(page)).toHaveText('Backend ready');
   await openSection(page, 'Network Inspector');
   await page.screenshot({ path: testInfo.outputPath('inspector-off.png') });
@@ -32,7 +32,7 @@ test('shows the HTTPS calls of an app live, and opens one as a request', async (
     await page.getByRole('button', { name: 'Copy the interceptor' }).click();
     await expect(page.getByRole('button', { name: 'Copied the interceptor' })).toBeVisible();
   });
-  const pairingCode = /"(flowforge:[^"]+)"/.exec(snippet)[1];
+  const pairingCode = /"(reqo:[^"]+)"/.exec(snippet)[1];
   expect(pairingCode.split(':')[2]).toBe(CAPTURE_PORT);
 
   const sample = startSampleApp(pairingCode);

@@ -36,6 +36,15 @@ describe('IPC', () => {
     expect(backend.request).not.toHaveBeenCalled();
   });
 
+  it('asks for capture calls only by number', async () => {
+    const { handlers, backend } = register();
+    await handlers['capture:calls'](trusted, [3, 1]);
+    expect(backend.request).toHaveBeenCalledWith('GET', '/api/capture/calls?ids=3,1');
+    for (const ids of [['1&x=2'], [], [-1], '1,2', Array(1001).fill(1)]) {
+      expect(() => handlers['capture:calls'](trusted, ids)).toThrow('Invalid');
+    }
+  });
+
   it('accepts only known themes', () => {
     const { handlers, nativeTheme } = register();
     handlers['appearance:set-theme'](trusted, 'light');
@@ -65,7 +74,7 @@ describe('renderer protocol', () => {
   let handler;
 
   beforeAll(async () => {
-    base = await mkdtemp(path.join(tmpdir(), 'flowforge-protocol-'));
+    base = await mkdtemp(path.join(tmpdir(), 'reqo-protocol-'));
     await mkdir(path.join(base, 'dist'));
     await writeFile(path.join(base, 'dist', 'index.html'), '<p>hi</p>');
     await writeFile(path.join(base, 'secret.txt'), 'secret');
@@ -87,7 +96,7 @@ describe('renderer protocol', () => {
 describe('encryption key', () => {
   let dir;
   beforeAll(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), 'flowforge-key-'));
+    dir = await mkdtemp(path.join(tmpdir(), 'reqo-key-'));
   });
   afterAll(() => rm(dir, { recursive: true }));
 

@@ -103,7 +103,7 @@ export function installWorkspaceBridge({ projects = [], collections = [], reques
     capture: {
       // `state.captured` holds calls in full, as the backend gives them.
       state: vi.fn(async (after) => {
-        const { running = false, wifi = false, phones = [], code = 'flowforge:1:47321:secret' } = state.capture;
+        const { running = false, wifi = false, phones = [], code = 'reqo:1:47321:secret' } = state.capture;
         const ids = state.captured.map(({ id }) => id);
         const latest = state.latestCall ?? Math.max(0, ...ids);
         return ok({
@@ -132,6 +132,8 @@ export function installWorkspaceBridge({ projects = [], collections = [], reques
       connectPhone: vi.fn(async () => ok(null)),
       disconnectPhone: vi.fn(async () => ok(null)),
       call: vi.fn(async (id) => ok(state.captured.find((call) => call.id === id))),
+      calls: vi.fn(async (ids) => ok(state.captured.filter((call) => ids.includes(call.id)))),
+      export: vi.fn(async () => ok(true)),
       clear: vi.fn(async () => {
         state.latestCall = Math.max(0, ...state.captured.map(({ id }) => id));
         state.captured = [];
@@ -139,6 +141,6 @@ export function installWorkspaceBridge({ projects = [], collections = [], reques
       }),
     },
   };
-  window.flowforge = bridge;
+  window.reqo = bridge;
   return bridge;
 }

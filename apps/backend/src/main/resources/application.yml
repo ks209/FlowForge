@@ -1,6 +1,6 @@
 spring:
   application:
-    name: flowforge-backend
+    name: reqo-backend
   main:
     banner-mode: "off"
   lifecycle:
@@ -19,14 +19,14 @@ server:
   port: 0
   shutdown: graceful
 
-flowforge:
-  # Supplied by the desktop app as FLOWFORGE_DATA_DIR, FLOWFORGE_AUTH_TOKEN and FLOWFORGE_ENCRYPTION_KEY.
+reqo:
+  # Supplied by the desktop app as REQO_DATA_DIR, REQO_AUTH_TOKEN and REQO_ENCRYPTION_KEY.
   # None has a default: the backend refuses to start without them.
   desktop-managed: false
 
 logging:
   file:
-    name: ${flowforge.data-dir}/logs/backend.log
+    name: ${reqo.data-dir}/logs/backend.log
   logback:
     rollingpolicy:
       max-file-size: 5MB

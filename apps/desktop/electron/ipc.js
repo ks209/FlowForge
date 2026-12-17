@@ -1,4 +1,4 @@
-// Above the backend's own limit (flowforge.send.timeout), so its explanation arrives instead of ours.
+// Above the backend's own limit (reqo.send.timeout), so its explanation arrives instead of ours.
 const SEND_TIMEOUT_MS = 40_000;
 
 /**
@@ -8,9 +8,10 @@ const SEND_TIMEOUT_MS = 40_000;
  * @param backend       the BackendManager
  * @param nativeTheme   Electron's nativeTheme
  * @param allowedOrigin the only origin whose top-level page may call these handlers
+ * @param saveFile      asks where to save a file and writes it there: ({ title, defaultName, filters, content }) => saved
  */
-function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin }) {
-  for (const [channel, handler] of Object.entries(createHandlers(backend, nativeTheme))) {
+function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile }) {
+  for (const [channel, handler] of Object.entries(createHandlers(backend, nativeTheme, saveFile))) {
     ipcMain.handle(channel, (event, ...args) => {
       if (!isTrustedSender(event.senderFrame, allowedOrigin)) {
         throw new Error(`Blocked ${channel} from an untrusted page.`);
@@ -21,7 +22,7 @@ function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin }) {
 }
 
 /** One fixed backend call per channel. Ids are checked because they become part of a path. */
-function createHandlers(backend, nativeTheme) {
+function createHandlers(backend, nativeTheme, saveFile) {
   const inProject = (projectId, resource) => `/api/projects/${id(projectId)}/${resource}`;
   return {
     'backend:status': () => backend.status,
@@ -87,6 +88,15 @@ function createHandlers(backend, nativeTheme) {
     'capture:disconnect-phone': (phoneId) => backend.request('DELETE', `/api/capture/phones/${phone(phoneId)}`),
     'capture:call': (callId) => backend.request('GET', `/api/capture/calls/${count(callId)}`),
     'capture:clear': () => backend.request('DELETE', '/api/capture/calls'),
+    'capture:calls': (callIds) => backend.request('GET', `/api/capture/calls?ids=${counts(callIds).join(',')}`),
+    // The user picks the file in a dialog, so the page cannot name one. Gives whether it was saved.
+    'capture:export': (content) =>
+      saveFile({
+        title: 'Export calls',
+        defaultName: `reqo-calls-${new Date().toISOString().slice(0, 10)}.har`,
+        filters: [{ name: 'HTTP Archive', extensions: ['har'] }],
+        content: text(content),
+      }),
   };
 }
 
@@ -122,6 +132,11 @@ function phone(value) {
 function count(value) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid number.');
   return value;
+}
+
+function counts(values) {
+  if (!Array.isArray(values) || values.length === 0 || values.length > 1000) throw new Error('Invalid list.');
+  return values.map(count);
 }
 
 function text(value) {

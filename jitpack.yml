@@ -1,0 +1,6 @@
+# Builds the Android inspector library for https://jitpack.io, which serves it as com.github.ks209:Reqo:<tag>.
+# The Maven project is in packages/inspector, so the script installs its one JAR under the coordinates JitPack expects.
+jdk:
+  - openjdk17
+install:
+  - bash packages/inspector/jitpack.sh

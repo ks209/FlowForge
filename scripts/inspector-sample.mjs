@@ -15,6 +15,6 @@ if (!fs.existsSync(path.join(target, 'lib'))) {
 }
 const classpath = [path.join(target, 'classes'), path.join(target, 'lib', '*')].join(path.delimiter);
 const java = path.join(requireJavaHome(), 'bin', 'java');
-const app = spawn(java, ['-cp', classpath, 'com.flowforge.inspector.sample.SampleApp', ...process.argv.slice(2)], { stdio: 'inherit' });
+const app = spawn(java, ['-cp', classpath, 'com.reqo.inspector.sample.SampleApp', ...process.argv.slice(2)], { stdio: 'inherit' });
 app.on('exit', (code) => process.exit(code ?? 1));
 process.on('SIGTERM', () => app.kill());

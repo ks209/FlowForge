@@ -39,9 +39,9 @@ describe('BackendManager', () => {
     expect(states).toEqual(['starting', 'ready']);
     expect(manager.status.version).toBe('9.9.9');
     expect(await manager.request('GET', '/anything')).toMatchObject({ ok: true, data: { status: 'UP' } });
-    expect(spawned[0].env.FLOWFORGE_AUTH_TOKEN).toMatch(/^[0-9a-f]{64}$/);
-    expect(spawned[0].env.FLOWFORGE_ENCRYPTION_KEY).toBe('test-key');
-    expect(spawned[0].args.join(' ')).not.toContain(spawned[0].env.FLOWFORGE_AUTH_TOKEN);
+    expect(spawned[0].env.REQO_AUTH_TOKEN).toMatch(/^[0-9a-f]{64}$/);
+    expect(spawned[0].env.REQO_ENCRYPTION_KEY).toBe('test-key');
+    expect(spawned[0].args.join(' ')).not.toContain(spawned[0].env.REQO_AUTH_TOKEN);
   });
 
   it('starts only one process for overlapping calls', async () => {
@@ -90,7 +90,7 @@ describe('BackendManager', () => {
       expect(spawned).toHaveLength(2);
       expect(manager.status.state).toBe('ready');
     }, 5000);
-    expect(spawned[1].env.FLOWFORGE_AUTH_TOKEN).not.toBe(spawned[0].env.FLOWFORGE_AUTH_TOKEN);
+    expect(spawned[1].env.REQO_AUTH_TOKEN).not.toBe(spawned[0].env.REQO_AUTH_TOKEN);
   });
 
   it('gives up after repeated crashes, then recovers on a manual restart', async () => {

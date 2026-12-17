@@ -4,13 +4,13 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>com.flowforge</groupId>
+    <groupId>com.reqo</groupId>
     <artifactId>inspector</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
   </parent>
 
   <artifactId>inspector-okhttp</artifactId>
-  <name>FlowForge Inspector for OkHttp</name>
+  <name>Reqo Inspector for OkHttp</name>
 
   <dependencies>
     <dependency>
@@ -32,4 +32,21 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <!-- So that IDEs show the documentation of Reqo.interceptor. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.3.1</version>
+        <executions>
+          <execution>
+            <id>attach-sources</id>
+            <goals><goal>jar-no-fork</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>

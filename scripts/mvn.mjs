@@ -6,7 +6,7 @@ import { requireJavaHome } from './java.mjs';
 
 const windows = process.platform === 'win32';
 const backendDir = fileURLToPath(new URL('../apps/backend', import.meta.url));
-if (!process.argv.includes('-f')) refuseWhileRunning(`${backendDir}/target/flowforge-backend.jar`);
+if (!process.argv.includes('-f')) refuseWhileRunning(`${backendDir}/target/reqo-backend.jar`);
 
 const javaHome = requireJavaHome();
 console.log(`Using Java from ${javaHome}`);
@@ -26,7 +26,7 @@ function refuseWhileRunning(jar) {
   try {
     fs.renameSync(jar, `${jar}.check`);
   } catch {
-    console.error('FlowForge is running from this folder. Close it, then try again.');
+    console.error('Reqo is running from this folder. Close it, then try again.');
     process.exit(1);
   }
   fs.renameSync(`${jar}.check`, jar);

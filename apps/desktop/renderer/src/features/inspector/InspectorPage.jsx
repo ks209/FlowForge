@@ -1,41 +1,72 @@
-import { Circle, Link2, Square, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Circle, Copy, Download, Link2, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Input, Select } from '@/components/ui/input';
 import { VirtualList } from '@/components/VirtualList';
 import { BackendNotice } from '@/features/backend/BackendNotice';
 import { METHOD_COLORS, SHORT_METHODS } from '@/features/requests/definition';
-import { ResponsePanel, statusColor } from '@/features/requests/ResponsePanel';
+import { formatSize, ResponsePanel, statusColor } from '@/features/requests/ResponsePanel';
 import { useStoredState } from '@/hooks/useStoredState';
+import { generateCurl, SHELLS } from '@/lib/curl-generate';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api';
 import { capturedRequest } from './capturedRequest';
 import { ConnectPanel } from './ConnectPanel';
+import { toHar } from './har';
 import { useCapture } from './useCapture';
 
-/** Shows the HTTP calls of Android apps that include the FlowForge library, as they happen. */
+/** The quick filters by outcome. A call without a response counts as failed. */
+const OUTCOMES = [
+  ['2xx', (status) => status !== null && status < 300],
+  ['3xx', (status) => status !== null && status >= 300 && status < 400],
+  ['4xx', (status) => status !== null && status >= 400 && status < 500],
+  ['5xx', (status) => status !== null && status >= 500],
+  ['Failed', (status) => status === null],
+];
+
+/** Shows the HTTP calls of Android apps that include the Reqo library, as they happen. */
 export function InspectorPage({ backendStatus, onOpenRequest }) {
   const capture = useCapture(backendStatus.state === 'ready');
   const { state, error, change, clear } = capture;
-  const [storedWifi, setStoredWifi] = useStoredState('flowforge.capture-wifi');
+  const [storedWifi, setStoredWifi] = useStoredState('reqo.capture-wifi');
   const [filter, setFilter] = useState('');
+  const [outcome, setOutcome] = useState(null); // one of OUTCOMES, or null for all
+  const [app, setApp] = useState(''); // '' for every app
+  const [pausedAt, setPausedAt] = useState(null); // the latest call shown while the list is paused
   const [selectedId, setSelectedId] = useState(null);
   const [connecting, setConnecting] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const list = useRef(null);
   const running = state?.running ?? false;
   const wifi = running ? state.wifi : storedWifi === 'on';
   const calls = state?.calls;
 
+  const listed = useMemo(
+    () => (pausedAt === null ? (calls ?? []) : (calls ?? []).filter(({ id }) => id <= pausedAt)),
+    [calls, pausedAt],
+  );
+  const waiting = (calls?.length ?? 0) - listed.length;
+  const apps = useMemo(() => [...new Set(listed.map((call) => call.app))].sort(), [listed]);
+  const inApp = useMemo(() => (app ? listed.filter((call) => call.app === app) : listed), [listed, app]);
+  const counts = useMemo(
+    () => Object.fromEntries(OUTCOMES.map(([name, test]) => [name, inApp.filter(({ status }) => test(status)).length])),
+    [inApp],
+  );
+
   // Newest first.
   const shown = useMemo(() => {
     const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = ({ method, url, status, app }) => {
-      const text = `${method} ${status ?? 'failed'} ${url} ${app}`.toLowerCase();
-      return words.every((word) => text.includes(word));
+    const test = OUTCOMES.find(([name]) => name === outcome)?.[1];
+    const matches = ({ method, url, status, app: from }) => {
+      const text = `${method} ${status ?? 'failed'} ${url} ${from}`.toLowerCase();
+      return (!test || test(status)) && words.every((word) => text.includes(word));
     };
-    return (calls ?? []).filter(matches).reverse();
-  }, [calls, filter]);
+    return inApp.filter(matches).reverse();
+  }, [inApp, filter, outcome]);
   const selected = calls?.find(({ id }) => id === selectedId);
+  const selectedIndex = shown.findIndex(({ id }) => id === selectedId);
 
   const changeWifi = (on) => {
     setStoredWifi(on ? 'on' : null);
@@ -43,6 +74,35 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
   };
   const connect = running && <ConnectPanel capture={capture} />;
   const connected = (state?.phones ?? []).filter((phone) => phone.connected).map(({ name }) => name);
+
+  /** Up and down move through the calls, Home and End go to the newest and oldest. */
+  const onListKey = (event) => {
+    if (shown.length === 0) return;
+    const moves = { ArrowDown: selectedIndex + 1, ArrowUp: selectedIndex - 1, Home: 0, End: shown.length - 1 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    const index = Math.min(shown.length - 1, Math.max(0, moves[event.key]));
+    setSelectedId(shown[index].id);
+    // Once the list has scrolled to it, so that the keys keep working.
+    requestAnimationFrame(() => list.current?.querySelector(`[data-call="${shown[index].id}"]`)?.focus());
+  };
+
+  const exportCalls = async (leaveOutCredentials) => {
+    setNotice(null);
+    try {
+      const full = await api.capture.calls(shown.map(({ id }) => id).reverse());
+      const saved = await api.capture.export(toHar(full, { leaveOutCredentials }));
+      if (saved) setNotice(`Exported ${full.length.toLocaleString()} call${full.length === 1 ? '' : 's'}.`);
+    } catch (cause) {
+      setNotice(cause.message);
+    }
+  };
+
+  const clearAll = () => {
+    setPausedAt(null);
+    setSelectedId(null);
+    clear();
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col pt-2 pr-2">
@@ -76,12 +136,33 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
               />
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-pressed={pausedAt !== null}
+                title={pausedAt === null ? 'Pause the list. Capture goes on.' : 'Show new calls again'}
+                aria-label={pausedAt === null ? 'Pause the list' : 'Resume the list'}
+                onClick={() => setPausedAt(pausedAt === null ? (calls.at(-1)?.id ?? 0) : null)}
+              >
+                {pausedAt === null ? <Pause /> : <Play />}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" title="Export the calls shown" aria-label="Export" disabled={shown.length === 0}>
+                    <Download />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => exportCalls(false)}>Export as HAR</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => exportCalls(true)}>Export as HAR, without credentials</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               {running && (
                 <Button variant="ghost" size="icon" title="Connect an app" aria-label="Connect an app" onClick={() => setConnecting(true)}>
                   <Link2 />
                 </Button>
               )}
-              <Button variant="ghost" size="icon" title="Clear the list" aria-label="Clear the list" onClick={clear}>
+              <Button variant="ghost" size="icon" title="Clear the list" aria-label="Clear the list" onClick={clearAll}>
                 <Trash2 />
               </Button>
             </>
@@ -92,22 +173,68 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
             {error}
           </p>
         )}
+        {notice && (
+          <p role="status" className="shrink-0 border-b bg-muted px-4 py-2">
+            {notice}
+          </p>
+        )}
 
         {calls?.length > 0 ? (
           <div className="flex min-h-0 flex-1">
             <div className="flex w-[38%] min-w-72 shrink-0 flex-col border-r">
-              {shown.length === 0 && <p className="p-4 text-muted-foreground">No call matches the filter.</p>}
-              <VirtualList label="Calls" count={shown.length} rowHeight={44} getKey={(index) => shown[index].id} className="flex-1 p-1">
-                {(index) => (
-                  <CallRow call={shown[index]} active={shown[index].id === selectedId} onSelect={() => setSelectedId(shown[index].id)} />
+              <div className="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5" role="group" aria-label="Outcome">
+                <FilterChip active={outcome === null} onClick={() => setOutcome(null)}>
+                  All <span className="text-muted-foreground tabular-nums">{inApp.length}</span>
+                </FilterChip>
+                {OUTCOMES.map(([name]) =>
+                  counts[name] > 0 || outcome === name ? (
+                    <FilterChip key={name} active={outcome === name} onClick={() => setOutcome(outcome === name ? null : name)}>
+                      {name} <span className="text-muted-foreground tabular-nums">{counts[name]}</span>
+                    </FilterChip>
+                  ) : null,
                 )}
-              </VirtualList>
+                {apps.length > 1 && (
+                  <Select aria-label="App" className="ml-auto h-7 w-36" value={app} onChange={(event) => setApp(event.target.value)}>
+                    <option value="">Every app</option>
+                    {apps.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </div>
+              {pausedAt !== null && (
+                <button
+                  type="button"
+                  className="shrink-0 border-b bg-muted px-3 py-1.5 text-left hover:bg-accent"
+                  onClick={() => setPausedAt(null)}
+                >
+                  Paused.{' '}
+                  {waiting > 0 ? `${waiting.toLocaleString()} new call${waiting === 1 ? '' : 's'}. Show them` : 'Resume'}
+                </button>
+              )}
+              {shown.length === 0 && <p className="p-4 text-muted-foreground">No call matches the filter.</p>}
+              <div ref={list} className="flex min-h-0 flex-1 flex-col" onKeyDown={onListKey}>
+                <VirtualList
+                  label="Calls"
+                  count={shown.length}
+                  rowHeight={44}
+                  activeIndex={selectedIndex}
+                  getKey={(index) => shown[index].id}
+                  className="flex-1 p-1"
+                >
+                  {(index) => (
+                    <CallRow call={shown[index]} active={shown[index].id === selectedId} onSelect={() => setSelectedId(shown[index].id)} />
+                  )}
+                </VirtualList>
+              </div>
             </div>
             <div className="min-w-0 flex-1">
               {selected ? (
                 <CallDetails key={selected.id} summary={selected} onOpenRequest={onOpenRequest} />
               ) : (
-                <p className="p-4 text-muted-foreground">Choose a call to see it.</p>
+                <p className="p-4 text-muted-foreground">Choose a call to see it. Up and down move through the list.</p>
               )}
             </div>
           </div>
@@ -141,6 +268,22 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
   );
 }
 
+function FilterChip({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent px-2 text-xs hover:bg-accent',
+        active && 'border-border bg-accent font-medium',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 function CallRow({ call, active, onSelect }) {
   const { method, url, status, durationMs, app } = call;
   const { path, host } = splitUrl(url);
@@ -148,6 +291,7 @@ function CallRow({ call, active, onSelect }) {
     <button
       type="button"
       aria-current={active ? 'true' : undefined}
+      data-call={call.id}
       title={url}
       onClick={onSelect}
       className={cn('flex size-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-accent', active && 'bg-accent')}
@@ -174,6 +318,9 @@ function CallRow({ call, active, onSelect }) {
 function CallDetails({ summary, onOpenRequest }) {
   const [call, setCall] = useState(null);
   const [error, setError] = useState(null);
+  const [copied, setCopied] = useState(null);
+  const [storedShell] = useStoredState('reqo.curl-shell');
+  const shell = SHELLS.some(([id]) => id === storedShell) ? storedShell : 'bash';
   const { id } = summary;
   useEffect(() => {
     let current = true;
@@ -185,17 +332,70 @@ function CallDetails({ summary, onOpenRequest }) {
       current = false;
     };
   }, [id]);
+  useEffect(() => {
+    if (copied === null) return undefined;
+    const timer = setTimeout(() => setCopied(null), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const copy = (what, text) =>
+    navigator.clipboard.writeText(text).then(
+      () => setCopied(`Copied ${what}`),
+      () => setCopied('Copying did not work'),
+    );
+  const response = call?.response;
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-start gap-3 border-b py-2 pr-3 pl-4">
-        <p className="max-h-24 min-w-0 flex-1 overflow-auto py-1.5 font-mono text-xs break-all select-text">
-          <span className={cn('mr-2 font-semibold', METHOD_COLORS[summary.method])}>{summary.method}</span>
-          {summary.url}
-        </p>
-        <Button variant="outline" disabled={!call} title="Edit it, send it again or save it" onClick={() => onOpenRequest(capturedRequest(call))}>
-          Open as request
-        </Button>
+        <div className="min-w-0 flex-1">
+          <p className="max-h-24 overflow-auto py-1.5 font-mono text-xs break-all select-text">
+            <span className={cn('mr-2 font-semibold', METHOD_COLORS[summary.method])}>{summary.method}</span>
+            {summary.url}
+          </p>
+          <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums" aria-label="Summary">
+            <span>{summary.app}</span>
+            <span title={new Date(summary.startedAt).toString()}>{formatTime(summary.startedAt)}</span>
+            <span>{summary.durationMs} ms</span>
+            {call?.requestBody && <span>Sent {formatSize(call.requestBody.sizeBytes)}</span>}
+            {response && <span>Received {formatSize(response.sizeBytes)}</span>}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {copied && (
+            <span role="status" className="text-xs text-muted-foreground">
+              {copied}
+            </span>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" disabled={!call} aria-label="Copy">
+                <Copy />
+                <ChevronDown className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => copy('the URL', call.url)}>Copy URL</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => copy('the cURL command', generateCurl(capturedRequest(call).definition, shell))}>
+                Copy as cURL
+              </DropdownMenuItem>
+              {response?.body ? (
+                <DropdownMenuItem onSelect={() => copy('the response body', response.body)}>Copy response body</DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button variant="outline" disabled={!call} title="Edit it or send it again" onClick={() => onOpenRequest(capturedRequest(call))}>
+            Open as request
+          </Button>
+          <Button
+            disabled={!call}
+            title="Keep it in a project's collection"
+            onClick={() => onOpenRequest(capturedRequest(call), { save: true })}
+          >
+            <Save />
+            Save request
+          </Button>
+        </div>
       </div>
       <div className="min-h-0 flex-1">
         {error && (
@@ -212,6 +412,12 @@ function CallDetails({ summary, onOpenRequest }) {
       </div>
     </div>
   );
+}
+
+function formatTime(millis) {
+  const time = new Date(millis);
+  const pad = (number, size = 2) => String(number).padStart(size, '0');
+  return `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}.${pad(time.getMilliseconds(), 3)}`;
 }
 
 function splitUrl(text) {

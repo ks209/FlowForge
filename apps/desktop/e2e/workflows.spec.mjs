@@ -104,7 +104,7 @@ test('builds a workflow on the canvas that survives a restart', async ({}, testI
   await expect(second.page.locator('.react-flow__node')).toHaveCount(5);
   await expect(connections(second.page)).toHaveCount(4);
   await expect(step(second.page, 'Extract')).toContainText('token');
-  await second.page.evaluate(() => window.flowforge.appearance.setTheme('light'));
+  await second.page.evaluate(() => window.reqo.appearance.setTheme('light'));
   await second.page.waitForTimeout(400); // until the colours have changed
   await second.page.screenshot({ path: testInfo.outputPath('workflow-light.png') });
   await second.app.close();
@@ -115,8 +115,8 @@ test('stays responsive with 500 steps', async ({}, testInfo) => {
   await expect(backendState(page)).toHaveText('Backend ready');
   await createWorkflow(page);
   await page.evaluate(async () => {
-    const [project] = (await window.flowforge.projects.list()).data;
-    const [{ id }] = (await window.flowforge.workflows.list(project.id)).data;
+    const [project] = (await window.reqo.projects.list()).data;
+    const [{ id }] = (await window.reqo.workflows.list(project.id)).data;
     const nodes = Array.from({ length: 500 }, (_, i) => ({
       id: `n${i}`,
       name: `Step ${i}`,
@@ -125,7 +125,7 @@ test('stays responsive with 500 steps', async ({}, testInfo) => {
       config: { type: 'DELAY', milliseconds: 1 },
     }));
     const edges = nodes.slice(1).map((node, i) => ({ source: nodes[i].id, target: node.id, branch: null }));
-    const result = await window.flowforge.workflows.update(id, { name: 'Large', nodes, edges });
+    const result = await window.reqo.workflows.update(id, { name: 'Large', nodes, edges });
     if (!result.ok) throw new Error(JSON.stringify(result.error));
   });
   await page.reload();

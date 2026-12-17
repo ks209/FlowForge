@@ -65,7 +65,7 @@ export function useCapture(ready) {
   };
   return {
     state,
-    error: error ?? (failing ? 'FlowForge could not read the captured calls. Trying again…' : null),
+    error: error ?? (failing ? 'Reqo could not read the captured calls. Trying again…' : null),
     change: act(api.capture.change),
     clear: act(api.capture.clear),
     resetPairing: act(api.capture.resetPairing),

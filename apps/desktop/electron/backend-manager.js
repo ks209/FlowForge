@@ -3,8 +3,8 @@ const { randomBytes } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { createInterface } = require('node:readline');
 
-const TOKEN_HEADER = 'X-FlowForge-Token';
-const READY_LINE = /^FLOWFORGE_READY port=(\d+)$/;
+const TOKEN_HEADER = 'X-Reqo-Token';
+const READY_LINE = /^REQO_READY port=(\d+)$/;
 
 const DEFAULTS = {
   startupTimeoutMs: 60_000,
@@ -113,10 +113,10 @@ class BackendManager extends EventEmitter {
       // Environment variables, unlike arguments, are not visible in process listings.
       env: {
         ...process.env,
-        FLOWFORGE_DATA_DIR: dataDir,
-        FLOWFORGE_AUTH_TOKEN: token,
-        FLOWFORGE_ENCRYPTION_KEY: encryptionKey,
-        FLOWFORGE_DESKTOP_MANAGED: 'true',
+        REQO_DATA_DIR: dataDir,
+        REQO_AUTH_TOKEN: token,
+        REQO_ENCRYPTION_KEY: encryptionKey,
+        REQO_DESKTOP_MANAGED: 'true',
       },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,

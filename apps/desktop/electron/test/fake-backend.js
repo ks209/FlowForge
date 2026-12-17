@@ -5,7 +5,7 @@ const mode = process.env.FAKE_MODE;
 if (mode === 'exit') process.exit(3);
 
 const server = http.createServer((request, response) => {
-  if (request.headers['x-flowforge-token'] !== process.env.FLOWFORGE_AUTH_TOKEN) {
+  if (request.headers['x-reqo-token'] !== process.env.REQO_AUTH_TOKEN) {
     response.writeHead(401).end();
     return;
   }
@@ -22,7 +22,7 @@ const server = http.createServer((request, response) => {
 if (mode !== 'silent') {
   server.listen(0, '127.0.0.1', () => {
     console.log('some ordinary log line');
-    console.log(`FLOWFORGE_READY port=${server.address().port}`);
+    console.log(`REQO_READY port=${server.address().port}`);
   });
 }
 

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { requireBuilt, runElectron } from './electron.mjs';
 
-requireBuilt('apps/backend/target/flowforge-backend.jar', 'npm run build:backend');
+requireBuilt('apps/backend/target/reqo-backend.jar', 'npm run build:backend');
 
 const requireFromDesktop = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
 const { createServer } = await import(pathToFileURL(requireFromDesktop.resolve('vite')));

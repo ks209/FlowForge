@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { useBackendStatus } from '@/features/backend/useBackendStatus';
 import { ClientPage } from '@/features/client/ClientPage';
 import { createRequestStore } from '@/features/client/requestStore';
@@ -24,7 +24,7 @@ export function App() {
   const [theme, setTheme] = useTheme();
   const backendStatus = useBackendStatus();
   const projectState = useProjects(backendStatus.state === 'ready');
-  const [projectId, setProjectId] = useStoredState('flowforge.project');
+  const [projectId, setProjectId] = useStoredState('reqo.project');
   const { projects } = projectState;
   const project = projects?.find(({ id }) => id === projectId) ?? projects?.[0] ?? null;
 
@@ -37,10 +37,15 @@ export function App() {
     setActiveId('client');
   };
 
-  const openRequest = ({ definition, notes }) => {
-    store.importDefinition(store.activeKey, definition, notes.length > 0 ? `Opened without ${notes.join(', ')}.` : null);
+  const [saveKey, setSaveKey] = useState(null); // a tab opened from elsewhere, to be saved at once
+
+  /** Opens a request from another section in the client, and asks where to keep it when `save` is set. */
+  const openRequest = ({ definition, notes }, { save = false } = {}) => {
+    const key = store.importDefinition(store.activeKey, definition, notes.length > 0 ? `Opened without ${notes.join(', ')}.` : null);
+    if (save) setSaveKey(key);
     setActiveId('client');
   };
+  const saveAsked = useCallback(() => setSaveKey(null), []);
 
   const section = sections.find(({ id }) => id === activeId);
   return (
@@ -53,6 +58,8 @@ export function App() {
         projectState={projectState}
         project={project}
         onSelectProject={setProjectId}
+        saveKey={saveKey}
+        onSaveAsked={saveAsked}
       />
       {/* Kept once visited, with its undo history and any change that is still being saved. */}
       {workflowsOpened && (
