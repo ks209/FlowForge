@@ -28,7 +28,7 @@ The library is served by [JitPack](https://jitpack.io/#ks209/Reqo), built from t
 
    ```kotlin
    dependencies {
-       implementation("com.github.ks209:Reqo:v0.2.0")
+       implementation("com.github.ks209:Reqo:v0.2.1")
    }
    ```
 
@@ -47,7 +47,7 @@ it, leave the argument out: the library then captures only when the app is debug
 started, so build the client in `Application.onCreate` or later.
 
 To try a change to the library before it is released, run `npm run build:inspector` in the Reqo folder, add
-`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.2.0")` instead.
+`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.2.1")` instead.
 
 Add the interceptor after any others, so that it sees what they add. The code works like a password: read it from
 `local.properties` rather than committing it. It stays valid until you make a new one in Reqo.

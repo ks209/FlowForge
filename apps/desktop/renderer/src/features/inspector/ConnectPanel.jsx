@@ -4,7 +4,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-const VERSION = 'v0.2.0';
+const VERSION = 'v0.2.1';
 const REPOSITORY = `maven("https://jitpack.io")`;
 const LIBRARY = `implementation("com.github.ks209:Reqo:${VERSION}")`;
 

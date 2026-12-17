@@ -51,7 +51,7 @@ export function toHar(calls, { leaveOutCredentials = false } = {}) {
     if (call.error) entry._error = call.error;
     return entry;
   });
-  return JSON.stringify({ log: { version: '1.2', creator: { name: 'Reqo', version: '0.2.0' }, entries } }, null, 2);
+  return JSON.stringify({ log: { version: '1.2', creator: { name: 'Reqo', version: '0.2.1' }, entries } }, null, 2);
 }
 
 function queryOf(url) {
