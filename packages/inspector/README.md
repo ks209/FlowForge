@@ -5,7 +5,7 @@ Retrofit, and it sees plain data even when the app pins certificates. Android 5 
 
 | Folder | What it is |
 |---|---|
-| `okhttp` | The library. One dependency for every build type: it captures only in debug builds |
+| `okhttp` | The library, an Android library (AAR). One dependency for every build type: it captures only in debug builds |
 | `sample` | A small app for this computer, to try the inspector without a phone |
 
 ## Use it in an app
@@ -28,53 +28,62 @@ The library is served by [JitPack](https://jitpack.io/#ks209/Reqo), built from t
 
    ```kotlin
    dependencies {
-       implementation("com.github.ks209:Reqo:v0.2.1")
+       implementation("com.github.ks209:Reqo:v0.3.0")
    }
    ```
 
-3. In Reqo, open **Inspector** and press **Start capture**. It shows the interceptor line to copy, with your pairing
-   code:
+3. Add the interceptor to the OkHttpClient, after any others, so that it sees what they add. Retrofit uses the same
+   client:
 
    ```kotlin
    OkHttpClient.Builder()
-       .addInterceptor(Reqo.interceptor("My app", BuildConfig.REQO_CODE, BuildConfig.DEBUG))
+       .addInterceptor(Reqo.interceptor("My app", BuildConfig.DEBUG))
        .build()
    ```
 
-When the last argument is false, as in release builds, the interceptor passes every call on untouched and opens no
-connection. Android Gradle Plugin 8 generates `BuildConfig` only with `buildFeatures { buildConfig = true }`. Without
-it, leave the argument out: the library then captures only when the app is debuggable, which it checks once the app has
-started, so build the client in `Application.onCreate` or later.
+That is all: no code or secret goes into the app. When the last argument is false, as in release builds, the interceptor
+passes every call on untouched and opens no connection. Android Gradle Plugin 8 generates `BuildConfig` only with
+`buildFeatures { buildConfig = true }`. Without it, leave the argument out: the library then captures only when the app
+is debuggable, which it checks once the app has started, so build the client in `Application.onCreate` or later.
+
+The library adds a small screen to the app's manifest, for the pairing link. It opens only for that link, and closes
+at once in release builds.
 
 To try a change to the library before it is released, run `npm run build:inspector` in the Reqo folder, add
-`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.2.1")` instead.
+`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.3.0@aar")` instead.
 
-Add the interceptor after any others, so that it sees what they add. The code works like a password: read it from
-`local.properties` rather than committing it. It stays valid until you make a new one in Reqo.
+## Pair a phone
 
-## Give it to testers
+Build the **debug** APK once, and give testers that APK. A release APK captures nothing. Each tester, once per phone:
 
-Build the **debug** APK once, and give testers that APK and the code. A release APK captures nothing. Each tester:
+1. Opens **Inspector** in Reqo, ticks **Wi-Fi** and presses **Start capture**. A QR code appears.
+2. Scans it with the phone's camera and opens the link. The app asks whether to send its calls to that computer: **Pair**.
 
-1. Opens **Inspector** in Reqo, ticks **Wi-Fi** and presses **Start capture**.
-2. Pastes the code under **App code**, once.
-3. Opens the app on a phone in the same network, and presses **Connect** beside it or types the phone's IP address.
+From then on the app connects by itself whenever capture is on there: the link carries the computer's addresses. A phone
+can be paired with up to 5 computers, and sends to one at a time: the one it found first, or one where someone presses
+**Connect** beside it.
 
-A phone sends its calls to one computer at a time. It moves to another one when a tester there presses **Connect**. Anyone
-with the code can do that, so make a new code, and a new APK, when someone should no longer have access.
+- If the camera app does not offer to open the link, scan it with Google Lens, or connect the phone over USB and run the
+  command under **The camera does not open the link?** in Reqo.
+- **Unpair every phone**, under **For developers** in Reqo, makes every earlier pairing with that computer useless.
+  Phones that should still send to it scan the new QR code.
+- Clearing the app's data, or reinstalling it, forgets every pairing on that phone.
 
 ## Try it without a phone
 
-Start capture, copy the interceptor line, and pass the code in it to the sample app:
+Start capture, open **For developers**, and copy the command for the sample app. It looks like this:
 
 ```
 npm run inspector:sample -- "reqo:1:…"
 ```
 
+Apps that cannot scan a QR code can pass such a code to `Reqo.interceptor(appName, pairingCode, enabled)` instead.
+Whoever has the code can see the calls, so keep it out of version control.
+
 ## Wi-Fi
 
 - Some guest and office networks keep devices apart. Use USB there. If only broadcasts are blocked, the phone is not listed,
-  but its IP address works.
+  but it still connects to the addresses it was paired at, and typing its IP address works too.
 - The phone connects to port 47321 of the computer.
 - Windows must treat the network as private, and allow Java through its firewall.
 - An app that targets Android 17 (API 37) or newer needs the local network permission. Declare it in the debug manifest and
@@ -99,6 +108,6 @@ Not captured: traffic that does not use OkHttp, such as WebView, and the message
 
 1. Change the version in the three `pom.xml` files and in `VERSION` in
    `apps/desktop/renderer/src/features/inspector/ConnectPanel.jsx`.
-2. Commit, then tag and push: `git tag v0.3.0 && git push origin v0.3.0`.
+2. Commit, then tag and push: `git tag v0.4.0 && git push origin v0.4.0`.
 3. Open `https://jitpack.io/#ks209/Reqo` and press **Get it** beside the tag. JitPack builds it with
    `jitpack.yml`, and the build log is linked there. The first app that asks for the tag also starts the build.

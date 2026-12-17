@@ -6,13 +6,26 @@
   <parent>
     <groupId>com.reqo</groupId>
     <artifactId>inspector</artifactId>
-    <version>0.2.1</version>
+    <version>0.3.0</version>
   </parent>
 
   <artifactId>inspector-okhttp</artifactId>
   <name>Reqo Inspector for OkHttp</name>
 
   <dependencies>
+    <!-- Android's classes, only to compile the pairing screen against. The phone has the real ones. -->
+    <dependency>
+      <groupId>com.google.android</groupId>
+      <artifactId>android</artifactId>
+      <version>4.1.1.4</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
     <dependency>
       <groupId>com.squareup.okhttp3</groupId>
       <artifactId>mockwebserver</artifactId>
@@ -35,6 +48,63 @@
 
   <build>
     <plugins>
+      <!-- The tests run as a computer would, without Android's classes, whose stand-ins only throw. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <classpathDependencyExcludes>
+            <classpathDependencyExclude>com.google.android:android</classpathDependencyExclude>
+          </classpathDependencyExcludes>
+        </configuration>
+      </plugin>
+      <!--
+        An Android library as well, an AAR: the JAR with a manifest, so that apps get the pairing screen without adding it
+        to their own. Android's own build tools are not needed for that.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>aar</id>
+            <phase>package</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <mkdir dir="${project.build.directory}/aar" />
+                <touch file="${project.build.directory}/aar/R.txt" />
+                <zip destfile="${project.build.directory}/${project.build.finalName}.aar">
+                  <zipfileset file="${project.basedir}/src/main/android/AndroidManifest.xml" fullpath="AndroidManifest.xml" />
+                  <zipfileset file="${project.build.directory}/${project.build.finalName}.jar" fullpath="classes.jar" />
+                  <zipfileset file="${project.build.directory}/aar/R.txt" fullpath="R.txt" />
+                </zip>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <id>attach-aar</id>
+            <phase>package</phase>
+            <goals><goal>attach-artifact</goal></goals>
+            <configuration>
+              <artifacts>
+                <artifact>
+                  <file>${project.build.directory}/${project.build.finalName}.aar</file>
+                  <type>aar</type>
+                </artifact>
+              </artifacts>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <!-- So that IDEs show the documentation of Reqo.interceptor. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

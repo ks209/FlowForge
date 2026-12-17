@@ -48,7 +48,7 @@ public final class SampleApp {
                 .sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager())
                 .certificatePinner(new CertificatePinner.Builder()
                         .add("localhost", CertificatePinner.pin(certificate.certificate())).build())
-                .addInterceptor(Reqo.interceptor("Sample shop", pairingCode))
+                .addInterceptor(Reqo.interceptor("Sample shop", pairingCode, true))
                 .build();
     }
 

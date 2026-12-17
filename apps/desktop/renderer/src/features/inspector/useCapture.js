@@ -69,7 +69,6 @@ export function useCapture(ready) {
     change: act(api.capture.change),
     clear: act(api.capture.clear),
     resetPairing: act(api.capture.resetPairing),
-    useCode: act(api.capture.useCode),
     connectAddress: act(api.capture.connectAddress),
     connectPhone: act(api.capture.connectPhone),
     disconnectPhone: act(api.capture.disconnectPhone),

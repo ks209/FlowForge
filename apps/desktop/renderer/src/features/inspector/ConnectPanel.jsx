@@ -3,18 +3,19 @@ import { useState } from 'react';
 import { CopyButton } from '@/components/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { QrCode } from './QrCode';
 
-const VERSION = 'v0.2.1';
+const VERSION = 'v0.3.0';
 const REPOSITORY = `maven("https://jitpack.io")`;
 const LIBRARY = `implementation("com.github.ks209:Reqo:${VERSION}")`;
 
 /**
- * Connects apps on phones. Capture must be on, as there is no pairing code otherwise.
+ * Pairs and connects apps on phones. Capture must be on, as there is no pairing link otherwise.
  *
  * @param capture what useCapture returns
  */
 export function ConnectPanel({ capture }) {
-  const { wifi, port, pairingCode, phones } = capture.state;
+  const { wifi, port, pairingCode, pairingLink, phones } = capture.state;
   return (
     <div className="space-y-7">
       <Section title="Phones">
@@ -48,12 +49,25 @@ export function ConnectPanel({ capture }) {
         )}
       </Section>
 
-      <Section title="App code">
-        <p className="text-muted-foreground">
-          Reqo sees every app that was built with this code. To test someone else&apos;s app, paste its code here once.
-        </p>
-        <Code name="the code" code={pairingCode} />
-        <OneField label="Another code" placeholder="Paste the code of another app" action="Use" onSubmit={capture.useCode} />
+      <Section title="Pair a phone">
+        <div className="flex items-start gap-4">
+          <QrCode text={pairingLink} label="QR code to pair a phone" />
+          <div className="space-y-2 text-muted-foreground">
+            <p>
+              Scan it with the phone&apos;s camera, open the link, and tap Pair. The debug build of the app then sends its calls
+              here whenever capture is on.
+            </p>
+            <p>Each phone pairs once, and can be paired with several computers.</p>
+            {!wifi && <p>Tick Wi-Fi above first, unless the phone is connected over USB.</p>}
+          </div>
+        </div>
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">The camera does not open the link?</summary>
+          <div className="mt-2 space-y-2 text-muted-foreground">
+            <p>Scan it with Google Lens, or connect the phone over USB and run:</p>
+            <Code name="the pairing command" code={`adb shell "am start -a android.intent.action.VIEW -d '${pairingLink}'"`} />
+          </div>
+        </details>
       </Section>
 
       <details className="group">
@@ -69,15 +83,17 @@ export function ConnectPanel({ capture }) {
             Then add this to the OkHttpClient, after any other interceptor. Retrofit uses the same client. With{' '}
             <code>BuildConfig.DEBUG</code>, release builds capture nothing and open no connection.
           </p>
-          <Code name="the interceptor" code={`.addInterceptor(Reqo.interceptor("My app", "${pairingCode}", BuildConfig.DEBUG))`} />
+          <Code name="the interceptor" code={`.addInterceptor(Reqo.interceptor("My app", BuildConfig.DEBUG))`} />
           <p>
-            Give testers the APK and the code. Whoever has the code can see the app&apos;s calls, so keep it out of version
-            control. Apps that target Android 17 also need the ACCESS_LOCAL_NETWORK permission for Wi-Fi.
+            Nothing secret goes into the app: give testers the debug APK, and each pairs their phone with the QR code. Apps
+            that target Android 17 also need the ACCESS_LOCAL_NETWORK permission for Wi-Fi.
           </p>
+          <p>To try it without a phone, run the sample app in the Reqo folder:</p>
+          <Code name="the sample app command" code={`npm run inspector:sample -- "${pairingCode}"`} />
           <p>
-            Did the code get into the wrong hands?
+            Should a phone no longer send its calls here?
             <Button variant="ghost" className="ml-1 h-7 px-2" onClick={capture.resetPairing}>
-              Make a new one
+              Unpair every phone
             </Button>
           </p>
         </div>

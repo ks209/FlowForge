@@ -111,6 +111,7 @@ export function installWorkspaceBridge({ projects = [], collections = [], reques
           wifi,
           port: 47321,
           pairingCode: running ? code : null,
+          pairingLink: running ? `reqo://pair?c=${encodeURIComponent(code)}&n=DESK` : null,
           phones: running ? phones : [],
           first: Math.min(latest + 1, ...ids),
           latest,

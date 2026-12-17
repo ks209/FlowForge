@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { requireJavaHome } from '../../../scripts/java.mjs';
-import { backendState, copiedBy, launch, openSection } from './app.mjs';
+import { backendState, launch, openSection } from './app.mjs';
 
 // Not the usual port, so that a Reqo in use is left alone.
 const CAPTURE_PORT = '47399';
@@ -27,11 +27,9 @@ test('shows the HTTPS calls of an app live, and opens one as a request', async (
   await page.getByRole('button', { name: 'Start capture' }).click();
   await expect(page.getByText('Waiting for an app…')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('inspector-steps.png') });
-  const snippet = await copiedBy(app, async () => {
-    await page.getByText('For developers').click();
-    await page.getByRole('button', { name: 'Copy the interceptor' }).click();
-    await expect(page.getByRole('button', { name: 'Copied the interceptor' })).toBeVisible();
-  });
+  await expect(page.getByRole('img', { name: 'QR code to pair a phone' })).toBeVisible();
+  await page.getByText('For developers').click();
+  const snippet = await page.getByText(/^npm run inspector:sample/).textContent();
   const pairingCode = /"(reqo:[^"]+)"/.exec(snippet)[1];
   expect(pairingCode.split(':')[2]).toBe(CAPTURE_PORT);
 

@@ -4,6 +4,9 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.SynchronousQueue;
@@ -23,8 +26,9 @@ import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 
 /**
- * The connection to one Reqo at a time. It connects over USB by itself, and to a computer in the network when that
- * one asks for it. Meanwhile it keeps the latest calls. Everything here runs on a background thread of its own, so a slow
+ * The connection to one Reqo at a time, out of the computers this app was paired with. It tries the addresses they
+ * were at, and over USB, by itself, and connects to a computer in the network when that one asks for it. Meanwhile it
+ * keeps the latest calls. Everything here runs on a background thread of its own, so a slow
  * connection never holds up the app.
  */
 final class Connection {
@@ -33,7 +37,7 @@ final class Connection {
     private static final long MIN_DELAY_MS = 1_000;
     private static final long MAX_DELAY_MS = 10_000;
 
-    private final PairingCode code;
+    private final Computers computers;
     private final String instance = random();
     private final String name;
     private final ThreadFactory threads;
@@ -46,12 +50,24 @@ final class Connection {
     private WebSocket attempt;
     private boolean attemptInvited;
     private WebSocket open;
-    private int hostIndex = -1; // in the code's hosts
+    private List<Target> targets = Collections.emptyList(); // of this round
+    private int hostIndex = -1; // in the targets
     private boolean retrying;
     private long delayMs = MIN_DELAY_MS;
 
-    Connection(String appName, PairingCode code) {
-        this.code = code;
+    /** An address to try, with the computer that should be there. */
+    private static final class Target {
+        final PairingCode code;
+        final String host;
+
+        Target(PairingCode code, String host) {
+            this.code = code;
+            this.host = host;
+        }
+    }
+
+    Connection(String appName, Computers computers) {
+        this.computers = computers;
         this.name = oneLine(appName == null || appName.trim().isEmpty() ? "App" : appName) + " \u00b7 " + oneLine(device());
         this.threads = task -> {
             Thread thread = new Thread(task, "Reqo Inspector");
@@ -81,8 +97,25 @@ final class Connection {
 
     void open() {
         worker.execute(this::tryNextHost);
-        threads.newThread(new Beacon(code, instance, name,
-                (address, chosen) -> worker.execute(() -> invited(address, chosen)))).start();
+        computers.listen(() -> worker.execute(this::paired));
+        threads.newThread(new Beacon(computers, instance, name,
+                (address, code, chosen) -> worker.execute(() -> invited(address, code, chosen)))).start();
+    }
+
+    /** A computer was just paired, by a person holding the phone, so it goes before an existing connection. */
+    private void paired() {
+        if (attempt != null) {
+            attempt.cancel();
+            attempt = null;
+            attemptInvited = false;
+        }
+        if (open != null) {
+            open.close(1000, null);
+            open = null;
+        }
+        hostIndex = -1;
+        delayMs = MIN_DELAY_MS;
+        tryNextHost();
     }
 
     /** Sends a finished call. Writing it as JSON also happens in the background. */
@@ -100,10 +133,10 @@ final class Connection {
         });
     }
 
-    private void invited(String address, boolean chosen) {
+    private void invited(String address, PairingCode code, boolean chosen) {
         // The existing connection stays until the new computer has proved that it knows the code.
         if ((open == null || chosen) && !attemptInvited) {
-            connect(address, true);
+            connect(new Target(code, address), true);
         }
     }
 
@@ -111,9 +144,12 @@ final class Connection {
         if (open != null || attempt != null) {
             return;
         }
+        if (hostIndex < 0) {
+            targets = targets();
+        }
         hostIndex++;
-        if (hostIndex < code.hosts.size()) {
-            connect(code.hosts.get(hostIndex), false);
+        if (hostIndex < targets.size()) {
+            connect(targets.get(hostIndex), false);
         } else if (!retrying) {
             retrying = true;
             worker.schedule(() -> {
@@ -125,14 +161,26 @@ final class Connection {
         }
     }
 
-    private void connect(String host, boolean byInvitation) {
+    /** Every address of every computer, the latest one first. Read again each round, as the list changes. */
+    private List<Target> targets() {
+        List<Target> all = new ArrayList<>();
+        for (PairingCode code : computers.codes()) {
+            for (String host : code.hosts) {
+                all.add(new Target(code, host));
+            }
+        }
+        return all;
+    }
+
+    private void connect(Target target, boolean byInvitation) {
+        PairingCode code = target.code;
         if (attempt != null) {
             attempt.cancel();
         }
         String nonce = random();
         // As a header, so that no web page can connect: browsers do not let them set one.
         Request request = new Request.Builder()
-                .url("https://" + host + ":" + code.port + "/")
+                .url("https://" + target.host + ":" + code.port + "/")
                 .header("X-Reqo-Nonce", nonce)
                 .build();
         attemptInvited = byInvitation;

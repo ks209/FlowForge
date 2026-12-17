@@ -9,7 +9,8 @@ pom="$inspector/pom.xml"
 target="$inspector/okhttp/target"
 version=$(sed -n "s|^  <version>\(.*\)</version>|\1|p" "$pom" | head -1)
 ./mvnw -B -ntp -f "$pom" -pl okhttp -am clean package -DskipTests
-jar="$target/inspector-okhttp-$version.jar"
+# An Android library, so that apps get the pairing screen in their manifest.
+aar="$target/inspector-okhttp-$version.aar"
 sources="$target/inspector-okhttp-$version-sources.jar"
-./mvnw -B -ntp -f "$pom" -N install:install-file -Dfile="$jar" -Dsources="$sources" -Dpackaging=jar -DgeneratePom=true \
+./mvnw -B -ntp -f "$pom" -N install:install-file -Dfile="$aar" -Dsources="$sources" -Dpackaging=aar -DgeneratePom=true \
   -DgroupId="$GROUP" -DartifactId="$ARTIFACT" -Dversion="$VERSION"

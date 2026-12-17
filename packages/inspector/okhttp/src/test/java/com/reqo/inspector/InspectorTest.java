@@ -115,7 +115,7 @@ public class InspectorTest {
     }
 
     private OkHttpClient app(String code) {
-        return app(Reqo.interceptor("Caf\u00e9 app", code));
+        return app(Reqo.interceptor("Caf\u00e9 app", code, true));
     }
 
     private OkHttpClient app(okhttp3.Interceptor interceptor) {
@@ -332,8 +332,65 @@ public class InspectorTest {
         OkHttpClient app = app(Reqo.interceptor("Release app", code(desktop.getPort()), false));
         api.enqueue(new MockResponse().setBody("ok"));
         assertEquals("ok", app.newCall(request("/release").build()).execute().body().string());
+        api.enqueue(new MockResponse().setBody("ok"));
+        assertEquals("ok", app(Reqo.interceptor("Release app", false)).newCall(request("/release").build()).execute()
+                .body().string());
         assertNull(messages.poll(2, TimeUnit.SECONDS));
         assertEquals(0, desktop.getRequestCount());
+    }
+
+    @Test
+    public void sendsToAComputerOncePairedWithIt() throws Exception {
+        int port = desktop.getPort();
+        desktop.shutdown();
+        // A secret of its own, because this connection stays for the other tests, which must not reach it.
+        String own = code(port).replace('a', 'c');
+        desktop = desktop("127.0.0.2", port, own, messages);
+        OkHttpClient app = app(Reqo.interceptor("Paired app", true));
+        api.enqueue(new MockResponse().setBody("ok"));
+        app.newCall(request("/before").build()).execute().close();
+        assertNull(messages.poll(1, TimeUnit.SECONDS));
+
+        // As the pairing screen does, with the code in Reqo's QR code.
+        Computers.onThisPhone().add(PairingCode.parse(own + ":127.0.0.2"));
+        assertContains(nextMessage(), "/before");
+        assertTrue(introductions.poll(5, TimeUnit.SECONDS).endsWith("\nPaired app \u00b7 " + System.getProperty("os.name")));
+    }
+
+    @Test
+    public void keepsTheLatestComputersFirst() {
+        String[] kept = {null};
+        Computers.Storage storage = new Computers.Storage() {
+            @Override
+            public String read() {
+                return kept[0];
+            }
+
+            @Override
+            public void write(String text) {
+                kept[0] = text;
+            }
+        };
+        Computers computers = new Computers(storage);
+        assertTrue(computers.codes().isEmpty()); // not readable yet
+        kept[0] = code(1000) + "\nnot a code\n";
+        assertEquals(1, computers.codes().size());
+
+        for (int i = 0; i < Computers.MAX + 1; i++) {
+            computers.add(PairingCode.parse(code(1000).replace(SECRET, SECRET.substring(1) + i)));
+        }
+        assertEquals(Computers.MAX, computers.codes().size());
+        assertEquals(code(1000).replace(SECRET, SECRET.substring(1) + Computers.MAX), computers.codes().get(0).text);
+
+        // Pairing again with a computer takes its new addresses, in first place.
+        int[] told = {0};
+        computers.listen(() -> told[0]++);
+        computers.add(PairingCode.parse(code(1000).replace(SECRET, SECRET.substring(1) + 2) + ":10.0.0.5"));
+        assertEquals(1, told[0]);
+        assertEquals(Computers.MAX, computers.codes().size());
+        assertEquals("10.0.0.5", computers.codes().get(0).hosts.get(1));
+        assertEquals(computers.codes().size(), new Computers(storage).codes().size());
+        assertTrue(kept[0].startsWith(computers.codes().get(0).text + "\n"));
     }
 
     @Test

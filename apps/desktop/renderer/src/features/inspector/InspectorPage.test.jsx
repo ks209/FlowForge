@@ -75,15 +75,23 @@ describe('Network inspector', () => {
     expect(screen.getByText(/Enter an IP address/)).toBeInTheDocument();
   });
 
-  it('uses the code of another app', async () => {
+  it('pairs phones with a QR code, and keeps the code out of apps', async () => {
     const bridge = await start();
-    await user.type(screen.getByLabelText('Another code'), 'reqo:1:47321:other{Enter}');
-    expect(bridge.capture.useCode).toHaveBeenCalledWith('reqo:1:47321:other');
-    await user.click(await screen.findByText(/For developers/));
-    await user.click(screen.getByRole('button', { name: 'Copy the interceptor' }));
+    expect(screen.getByRole('img', { name: 'QR code to pair a phone' })).toBeInTheDocument();
+    expect(screen.getByText(/Tick Wi-Fi above first/)).toBeInTheDocument();
+    await user.click(screen.getByText(/does not open the link/));
+    await user.click(screen.getByRole('button', { name: 'Copy the pairing command' }));
     expect(await navigator.clipboard.readText()).toBe(
-      '.addInterceptor(Reqo.interceptor("My app", "reqo:1:47321:other", BuildConfig.DEBUG))',
+      `adb shell "am start -a android.intent.action.VIEW -d 'reqo://pair?c=reqo%3A1%3A47321%3Asecret&n=DESK'"`,
     );
+
+    await user.click(screen.getByText(/For developers/));
+    await user.click(screen.getByRole('button', { name: 'Copy the interceptor' }));
+    expect(await navigator.clipboard.readText()).toBe('.addInterceptor(Reqo.interceptor("My app", BuildConfig.DEBUG))');
+    await user.click(screen.getByRole('button', { name: 'Copy the sample app command' }));
+    expect(await navigator.clipboard.readText()).toBe('npm run inspector:sample -- "reqo:1:47321:secret"');
+    await user.click(screen.getByRole('button', { name: 'Unpair every phone' }));
+    expect(bridge.capture.resetPairing).toHaveBeenCalled();
   });
 
   it('follows calls as they arrive, newest first, and filters them', async () => {

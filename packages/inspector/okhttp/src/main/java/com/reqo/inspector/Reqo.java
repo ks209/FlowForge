@@ -7,21 +7,41 @@ import okhttp3.Interceptor;
 /**
  * Shows the HTTP calls of this app in the Reqo desktop app. One dependency serves every build: it captures only in
  * debug builds, and in release builds it passes calls on untouched, without opening any connection.
+ *
+ * <p>A phone is paired once, by scanning the QR code that Reqo shows. Nothing secret goes into the app's code.
  */
 public final class Reqo {
 
     private static final Map<String, Connection> CONNECTIONS = new HashMap<>();
+    private static final String PAIRED = "";
     private static final int FLAG_DEBUGGABLE = 2; // android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE
 
     private Reqo() {}
 
     /**
-     * An interceptor to add last to an {@code OkHttpClient.Builder}, with {@code addInterceptor}. It never changes a call,
-     * also when Reqo cannot be reached.
+     * An interceptor to add last to an {@code OkHttpClient.Builder}, with {@code addInterceptor}. It sends the calls to
+     * the computers this phone was paired with, and never changes a call, also when Reqo cannot be reached.
      *
-     * @param appName     how Reqo names this app
-     * @param pairingCode the code shown in Reqo. Without a valid one, nothing is captured.
-     * @param enabled     whether to capture, normally {@code BuildConfig.DEBUG}. When false, it does nothing at all.
+     * @param appName how Reqo names this app
+     * @param enabled whether to capture, normally {@code BuildConfig.DEBUG}. When false, it does nothing at all.
+     */
+    public static Interceptor interceptor(String appName, boolean enabled) {
+        return enabled ? capturing(PAIRED, appName, Computers.onThisPhone()) : PassThrough.INSTANCE;
+    }
+
+    /**
+     * Like {@link #interceptor(String, boolean)}, capturing only when the app is debuggable, as debug builds are.
+     * Call it once the app has started, such as in {@code Application.onCreate}: if it cannot tell, it captures nothing.
+     */
+    public static Interceptor interceptor(String appName) {
+        return interceptor(appName, isDebuggable());
+    }
+
+    /**
+     * Sends the calls to the computer of a pairing code instead, for apps that cannot scan a QR code, such as the sample
+     * app on a computer. Whoever has the code can see the calls, so keep it out of version control.
+     *
+     * @param pairingCode the code under "Try it without a phone" in Reqo. Without a valid one, nothing is captured.
      */
     public static Interceptor interceptor(String appName, String pairingCode, boolean enabled) {
         if (!enabled) {
@@ -32,39 +52,51 @@ public final class Reqo {
             System.err.println("Reqo: the pairing code is not valid, so calls are not captured.");
             return PassThrough.INSTANCE;
         }
+        return capturing(code.text, appName, Computers.of(code));
+    }
+
+    private static Interceptor capturing(String key, String appName, Computers computers) {
         synchronized (CONNECTIONS) {
-            Connection connection = CONNECTIONS.get(pairingCode);
+            Connection connection = CONNECTIONS.get(key);
             if (connection == null) {
-                connection = new Connection(appName, code);
-                CONNECTIONS.put(pairingCode, connection);
+                connection = new Connection(appName, computers);
+                CONNECTIONS.put(key, connection);
                 connection.open();
             }
             return new CaptureInterceptor(connection);
         }
     }
 
-    /**
-     * Like {@link #interceptor(String, String, boolean)}, capturing only when the app is debuggable, as debug builds are.
-     * Call it once the app has started, such as in {@code Application.onCreate}: if it cannot tell, it captures nothing.
-     */
-    public static Interceptor interceptor(String appName, String pairingCode) {
-        return interceptor(appName, pairingCode, isDebuggable());
+    static boolean isAndroid() {
+        try {
+            Class.forName("android.os.Build");
+            return true;
+        } catch (ClassNotFoundException notAndroid) {
+            return false;
+        }
+    }
+
+    /** The app's {@code Application}, or null before it has started. */
+    static Object currentApplication() {
+        try {
+            return Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            return null;
+        }
     }
 
     /** Whether this is a debuggable Android app, or not on Android at all, like the sample app. */
     static boolean isDebuggable() {
-        try {
-            Class.forName("android.os.Build");
-        } catch (ClassNotFoundException notAndroid) {
+        if (!isAndroid()) {
             return true;
         }
+        Object app = currentApplication();
+        if (app == null) {
+            System.err.println("Reqo: the app has not started yet, so calls are not captured. "
+                    + "Pass BuildConfig.DEBUG to Reqo.interceptor instead.");
+            return false;
+        }
         try {
-            Object app = Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
-            if (app == null) {
-                System.err.println("Reqo: the app has not started yet, so calls are not captured. "
-                        + "Pass BuildConfig.DEBUG to Reqo.interceptor instead.");
-                return false;
-            }
             Object info = app.getClass().getMethod("getApplicationInfo").invoke(app);
             return (info.getClass().getField("flags").getInt(info) & FLAG_DEBUGGABLE) != 0;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {

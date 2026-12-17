@@ -55,9 +55,9 @@ below the selected one and is connected to it. Select a step to change its setti
 
 ## Inspecting an Android app
 
-Open **Inspector** and press **Start capture**. Phones in the same network that run an app with the
-Reqo library appear in a list: connect by a click, or type the phone's IP address. USB works too. The calls then appear
-as they happen, HTTPS included. Testers need only the app's debug APK and its code.
+Open **Inspector** and press **Start capture**. Each phone pairs once, by scanning the QR code shown there, and its
+app's calls then appear as they happen, HTTPS included. Paired phones in the same network also appear in a list, to
+connect by a click, and USB works too. Testers need only the app's debug APK: nothing secret goes into the app.
 
 - Filter by text, by outcome (2xx to 5xx, failed) and by app. Up and down move through the calls.
 - **Pause** freezes the list while capture goes on, to read without it moving.

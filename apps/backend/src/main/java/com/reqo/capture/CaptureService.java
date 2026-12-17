@@ -3,10 +3,14 @@ package com.reqo.capture;
 import com.reqo.common.error.NotFoundException;
 import jakarta.annotation.PreDestroy;
 import java.net.BindException;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.net.URLEncoder;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Collection;
 import java.util.Comparator;
@@ -34,6 +38,9 @@ class CaptureService {
     /** Found anywhere in the text, so that the whole line from an app's code can be pasted. */
     private static final Pattern CODE = Pattern.compile("reqo:1:(\\d{1,5}):([0-9a-f]{32})(?![0-9a-f])");
 
+    /** Phones try each one in turn, so not too many. */
+    private static final int MAX_ADDRESSES = 4;
+
     private final CaptureProperties properties;
     private final PairingService pairings;
     private final CaptureStore store;
@@ -44,6 +51,7 @@ class CaptureService {
     private final Set<String> chosenPhones = ConcurrentHashMap.newKeySet();
     private boolean wifi;
     private String pairingCode;
+    private String pairingLink;
 
     CaptureService(CaptureProperties properties, PairingService pairings, CaptureStore store, JsonMapper json) {
         this.properties = properties;
@@ -54,7 +62,7 @@ class CaptureService {
 
     synchronized CaptureState state(long after) {
         CaptureStore.Page page = store.after(after);
-        return new CaptureState(listener != null, wifi, properties.port(), pairingCode,
+        return new CaptureState(listener != null, wifi, properties.port(), pairingCode, pairingLink,
                 phones(), page.first(), page.latest(), page.calls());
     }
 
@@ -127,6 +135,7 @@ class CaptureService {
         finder = null;
         wifi = false;
         pairingCode = null;
+        pairingLink = null;
     }
 
     /** Makes every earlier pairing code useless. */
@@ -178,6 +187,7 @@ class CaptureService {
             next = new CaptureListener(address, pairing, store, json);
             next.open();
             pairingCode = "reqo:1:" + properties.port() + ":" + pairing.token();
+            pairingLink = link(pairingCode, overWifi ? addresses() : List.of());
             if (overWifi) {
                 finder = new PhoneFinder(properties.port(), pairing.id(), chosenPhones);
             }
@@ -188,6 +198,7 @@ class CaptureService {
                 next.shutDown();
             }
             pairingCode = null;
+            pairingLink = null;
             if (e instanceof BindException || e.getCause() instanceof BindException) {
                 throw portInUse(e);
             }
@@ -195,6 +206,56 @@ class CaptureService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while starting capture", e);
+        }
+    }
+
+    /**
+     * What the QR code holds: the pairing code with the addresses where phones can reach this computer, and its name for
+     * the phone to show. Over USB, phones reach it at 127.0.0.1, which every code has.
+     */
+    static String link(String code, List<String> addresses) {
+        String withAddresses = addresses.isEmpty() ? code : code + ":" + String.join(",", addresses);
+        return "reqo://pair?c=" + encode(withAddresses) + "&n=" + encode(computerName());
+    }
+
+    private static String encode(String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private static String computerName() {
+        String name = System.getenv("COMPUTERNAME");
+        if (name == null || name.isBlank()) {
+            name = System.getenv("HOSTNAME");
+        }
+        if (name == null || name.isBlank()) {
+            try {
+                name = InetAddress.getLocalHost().getHostName();
+            } catch (UnknownHostException e) {
+                name = "Reqo";
+            }
+        }
+        return name.length() > 60 ? name.substring(0, 60) : name;
+    }
+
+    /** This computer's addresses in local networks, which phones in them can reach. */
+    private static List<String> addresses() {
+        try {
+            return NetworkInterface.networkInterfaces()
+                    .filter(network -> {
+                        try {
+                            return network.isUp() && !network.isLoopback() && !network.isVirtual();
+                        } catch (SocketException e) {
+                            return false;
+                        }
+                    })
+                    .flatMap(NetworkInterface::inetAddresses)
+                    .filter(address -> address instanceof Inet4Address && address.isSiteLocalAddress())
+                    .map(InetAddress::getHostAddress)
+                    .distinct()
+                    .limit(MAX_ADDRESSES)
+                    .toList();
+        } catch (SocketException e) {
+            return List.of();
         }
     }
 

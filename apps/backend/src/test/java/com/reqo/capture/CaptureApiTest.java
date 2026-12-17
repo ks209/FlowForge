@@ -126,6 +126,7 @@ class CaptureApiTest extends ApiTest {
         call(GET, "/api/capture")
                 .andExpect(jsonPath("$.running").value(false))
                 .andExpect(jsonPath("$.pairingCode").value(nullValue()))
+                .andExpect(jsonPath("$.pairingLink").value(nullValue()))
                 .andExpect(jsonPath("$.port").value(port));
         assertThatThrownBy(() -> new Socket(InetAddress.getLoopbackAddress(), port).close())
                 .isInstanceOf(java.net.ConnectException.class);
@@ -304,12 +305,30 @@ class CaptureApiTest extends ApiTest {
             }).isInstanceOf(java.io.IOException.class);
         }
         String code = pairingCode();
+        assertThat(pairingLink()).startsWith("reqo://pair?c=" + code.replace(":", "%3A") + "&n=");
 
         turn(true, true);
         assertThat(pairingCode()).isEqualTo(code); // the same everywhere
         for (String address : addresses()) {
             new Socket(address, port).close();
         }
+        // Phones scanning the QR code learn where to find this computer.
+        String withAddresses = java.net.URLDecoder.decode(pairingLink().split("[?&]")[1].substring(2), StandardCharsets.UTF_8);
+        assertThat(withAddresses).startsWith(code);
+        if (!withAddresses.equals(code)) {
+            assertThat(addresses()).containsAll(List.of(withAddresses.substring(code.length() + 1).split(",")));
+        }
+    }
+
+    @Test
+    void namesTheComputerInTheLink() {
+        assertThat(CaptureService.link("reqo:1:1:ab", List.of("10.0.0.2", "192.168.1.3")))
+                .startsWith("reqo://pair?c=reqo%3A1%3A1%3Aab%3A10.0.0.2%2C192.168.1.3&n=")
+                .doesNotContain("+");
+    }
+
+    private String pairingLink() throws Exception {
+        return JsonPath.read(state(), "$.pairingLink");
     }
 
     /** This computer's addresses in its networks. */

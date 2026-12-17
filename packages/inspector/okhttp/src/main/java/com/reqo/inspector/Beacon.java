@@ -11,18 +11,22 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
  * Tells the computers in the network that this app is here, and waits for one of them to ask for a connection. Nothing in
  * these messages is secret or trusted: both sides prove who they are once they are connected.
+ *
+ * <p>It listens on a port after the one of the latest computer. Computers that use another port can still be reached at
+ * the addresses they were paired at.
  */
 final class Beacon implements Runnable {
 
     interface Invited {
         /** @param chosen whether a person has just asked for it, so that it goes before an existing connection */
-        void by(String address, boolean chosen);
+        void by(String address, PairingCode code, boolean chosen);
     }
 
     /** The ports after the one in the code, so that several apps on a phone can be reached. */
@@ -30,41 +34,60 @@ final class Beacon implements Runnable {
 
     private static final int INTERVAL_MS = 3_000;
 
-    private final PairingCode code;
-    private final byte[] announcement;
-    private final String invitation;
+    private final Computers computers;
+    private final String instance;
+    private final String name;
     private final Invited invited;
 
-    Beacon(PairingCode code, String instance, String name, Invited invited) {
-        this.code = code;
-        this.announcement = ("REQO! " + code.id() + " " + instance + " " + name).getBytes(StandardCharsets.UTF_8);
-        this.invitation = "REQO+ " + code.id() + " ";
+    Beacon(Computers computers, String instance, String name, Invited invited) {
+        this.computers = computers;
+        this.instance = instance;
+        this.name = name;
         this.invited = invited;
     }
 
     @Override
     public void run() {
+        DatagramSocket socket = null;
+        int port = 0; // which the socket is for
         while (true) {
-            try (DatagramSocket socket = open()) {
-                while (true) {
-                    announce(socket);
-                    listen(socket);
+            List<PairingCode> codes = computers.codes();
+            try {
+                if (!codes.isEmpty()) {
+                    if (socket == null || port != codes.get(0).port) {
+                        close(socket);
+                        socket = null;
+                        port = codes.get(0).port;
+                        socket = open(port);
+                    }
+                    announce(socket, codes);
+                    listen(socket, codes);
+                    continue;
                 }
             } catch (IOException | RuntimeException e) {
                 // No network, or the app may not use it yet. Try again later.
+                close(socket);
+                socket = null;
             }
             try {
                 Thread.sleep(INTERVAL_MS);
             } catch (InterruptedException e) {
+                close(socket);
                 return;
             }
         }
     }
 
-    private DatagramSocket open() throws IOException {
+    private static void close(DatagramSocket socket) {
+        if (socket != null) {
+            socket.close();
+        }
+    }
+
+    private static DatagramSocket open(int port) throws IOException {
         for (int i = 1; i <= PORTS; i++) {
             try {
-                DatagramSocket socket = new DatagramSocket(code.port + i);
+                DatagramSocket socket = new DatagramSocket(port + i);
                 socket.setBroadcast(true);
                 return socket;
             } catch (BindException e) {
@@ -76,7 +99,7 @@ final class Beacon implements Runnable {
         return socket;
     }
 
-    private void announce(DatagramSocket socket) throws IOException {
+    private void announce(DatagramSocket socket, List<PairingCode> codes) throws IOException {
         // Every network by itself, because the general address reaches only one, which may be mobile data.
         Set<InetAddress> addresses = new LinkedHashSet<>();
         for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
@@ -88,16 +111,19 @@ final class Beacon implements Runnable {
                 }
             }
         }
-        for (InetAddress address : addresses) {
-            try {
-                socket.send(new DatagramPacket(announcement, announcement.length, address, code.port));
-            } catch (IOException e) {
-                // This network does not allow it. Another one may, and typing the phone's address still works.
+        for (PairingCode code : codes) {
+            byte[] announcement = ("REQO! " + code.id() + " " + instance + " " + name).getBytes(StandardCharsets.UTF_8);
+            for (InetAddress address : addresses) {
+                try {
+                    socket.send(new DatagramPacket(announcement, announcement.length, address, code.port));
+                } catch (IOException e) {
+                    // This network does not allow it. Another one may, and typing the phone's address still works.
+                }
             }
         }
     }
 
-    private void listen(DatagramSocket socket) throws IOException {
+    private void listen(DatagramSocket socket, List<PairingCode> codes) throws IOException {
         long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(INTERVAL_MS);
         DatagramPacket packet = new DatagramPacket(new byte[256], 256);
         while (true) {
@@ -113,8 +139,10 @@ final class Beacon implements Runnable {
                 return;
             }
             String text = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8);
-            if (text.startsWith(invitation)) {
-                invited.by(packet.getAddress().getHostAddress(), text.endsWith(" now"));
+            for (PairingCode code : codes) {
+                if (text.startsWith("REQO+ " + code.id() + " ")) {
+                    invited.by(packet.getAddress().getHostAddress(), code, text.endsWith(" now"));
+                }
             }
         }
     }

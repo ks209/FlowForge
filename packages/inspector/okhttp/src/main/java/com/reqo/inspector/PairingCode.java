@@ -3,7 +3,6 @@ package com.reqo.inspector;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -11,16 +10,21 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * What Reqo shows as {@code reqo:1:<port>:<secret>}. The app and every computer that may see its calls have the
- * same one. The secret itself is never sent: both sides only prove that they know it.
+ * What a computer's pairing link carries, as {@code reqo:1:<port>:<secret>}. A phone keeps one for each computer it was
+ * paired with, and the sample app takes one as its argument. The secret itself is never sent: both sides only prove that
+ * they know it.
  *
- * <p>Addresses of computers can follow, separated by commas. The app connects to them by itself. Earlier codes also had
- * the fingerprint of one computer's certificate, which is ignored.
+ * <p>Addresses of the computer can follow, separated by commas. The app connects to them by itself. Earlier codes also
+ * had the fingerprint of the computer's certificate, which is ignored.
  */
 final class PairingCode {
 
     private static final Pattern FORMAT =
             Pattern.compile("reqo:1:(\\d{1,5}):([0-9a-f]{32,})(?::[0-9a-f]{64})?(?::([0-9.,]*))?");
+    private static final int MAX_ADDRESSES = 8;
+
+    /** As it was given, to be kept. */
+    final String text;
 
     final int port;
 
@@ -29,24 +33,32 @@ final class PairingCode {
 
     private final String secret;
 
-    private PairingCode(int port, String secret, String addresses) {
+    private PairingCode(String text, int port, String secret, String addresses) {
+        this.text = text;
         this.port = port;
         this.secret = secret;
         hosts.add("127.0.0.1");
-        if (addresses != null && !addresses.isEmpty()) {
-            hosts.addAll(Arrays.asList(addresses.split(",")));
+        if (addresses != null) {
+            for (String address : addresses.split(",")) {
+                if (!address.isEmpty() && !hosts.contains(address) && hosts.size() <= MAX_ADDRESSES) {
+                    hosts.add(address);
+                }
+            }
         }
     }
 
     /** Gives null if the text is not a pairing code. */
     static PairingCode parse(String text) {
-        Matcher matcher = FORMAT.matcher(text == null ? "" : text.trim());
+        String trimmed = text == null ? "" : text.trim();
+        Matcher matcher = FORMAT.matcher(trimmed);
         if (!matcher.matches()) {
             return null;
         }
         int port = Integer.parseInt(matcher.group(1));
         // The ports after it are for finding phones.
-        return port > 0 && port + Beacon.PORTS < 65536 ? new PairingCode(port, matcher.group(2), matcher.group(3)) : null;
+        return port > 0 && port + Beacon.PORTS < 65536
+                ? new PairingCode(trimmed, port, matcher.group(2), matcher.group(3))
+                : null;
     }
 
     /** Names the code without giving it away. */

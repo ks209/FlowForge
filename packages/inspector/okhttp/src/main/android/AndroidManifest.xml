@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into the app's manifest. The screen opens for the link in Reqo's QR code, and does nothing in release builds. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.reqo.inspector">
+
+    <uses-sdk android:minSdkVersion="21" />
+
+    <application>
+        <activity
+            android:name="com.reqo.inspector.PairActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="reqo" android:host="pair" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
