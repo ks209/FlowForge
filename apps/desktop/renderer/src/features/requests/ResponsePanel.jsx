@@ -1,8 +1,10 @@
 import { LoaderCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CodeEditor } from '@/components/CodeEditor';
+import { JsonTree, parseJsonTree } from '@/components/JsonTree';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useStoredState } from '@/hooks/useStoredState';
 import { formatJson } from '@/lib/json';
 import { cn } from '@/lib/utils';
 
@@ -37,8 +39,16 @@ export function ResponsePanel({ sending = false, result, request }) {
   );
 }
 
+/** How a JSON body is shown. The choice is kept for the next time. */
+const VIEWS = [
+  ['formatted', 'Formatted'],
+  ['tree', 'Tree'],
+  ['raw', 'Raw'],
+];
+
 function Parts({ url, response, request }) {
-  const [raw, setRaw] = useState(false);
+  const [storedView, setView] = useStoredState('reqo.json-view');
+  const view = VIEWS.some(([id]) => id === storedView) ? storedView : 'formatted';
   const [part, setPart] = useState(response ? 'body' : 'request');
   const shown = part === 'body' ? response?.body : part === 'request' ? request.body?.text : null;
   const isJson = useMemo(() => Boolean(shown) && formatJson(shown) !== null, [shown]);
@@ -58,9 +68,19 @@ function Parts({ url, response, request }) {
           {request && <TabsTrigger value="request">Request</TabsTrigger>}
         </TabsList>
         {isJson && (
-          <Button variant="ghost" aria-pressed={raw} onClick={() => setRaw(!raw)}>
-            {raw ? 'Formatted' : 'Raw'}
-          </Button>
+          <div role="group" aria-label="Show the JSON" className="flex items-center gap-0.5">
+            {VIEWS.map(([id, title]) => (
+              <Button
+                key={id}
+                variant="ghost"
+                className="h-7 px-2 font-normal text-muted-foreground aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-foreground"
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+              >
+                {title}
+              </Button>
+            ))}
+          </div>
         )}
         {response && (
           <p className="ml-auto flex shrink-0 items-center gap-3 tabular-nums" title={url}>
@@ -75,7 +95,7 @@ function Parts({ url, response, request }) {
       {response && (
         <>
           <TabsContent value="body" className="flex flex-col overflow-hidden">
-            <Body label="Response body" raw={raw} text={response.body} contentType={response.contentType} truncated={response.truncated} empty="The response has no body." />
+            <Body label="Response body" view={view} text={response.body} contentType={response.contentType} truncated={response.truncated} empty="The response has no body." />
           </TabsContent>
           <TabsContent value="headers">
             <HeaderTable headers={response.headers} hideCredentials={Boolean(request)} />
@@ -88,7 +108,7 @@ function Parts({ url, response, request }) {
             <HeaderTable headers={request.headers} hideCredentials />
           </div>
           {request.body ? (
-            <Body label="Request body" raw={raw} {...request.body} empty="The request has an empty body." />
+            <Body label="Request body" view={view} {...request.body} empty="The request has an empty body." />
           ) : (
             <p className="p-4 text-muted-foreground">The request has no body.</p>
           )}
@@ -99,8 +119,9 @@ function Parts({ url, response, request }) {
 }
 
 /** @param text null when the body is binary */
-function Body({ label, raw, text, contentType, truncated, empty }) {
+function Body({ label, view, text, contentType, truncated, empty }) {
   const formatted = useMemo(() => (text === null ? null : formatJson(text)), [text]);
+  const tree = useMemo(() => (view === 'tree' && formatted !== null ? parseJsonTree(text) : null), [view, formatted, text]);
   if (text === null) {
     return (
       <p className="p-4 text-muted-foreground">
@@ -115,12 +136,16 @@ function Body({ label, raw, text, contentType, truncated, empty }) {
         <p className="shrink-0 px-4 py-2 text-warning">The body is too large. Only the first {formatSize(text.length)} are shown.</p>
       )}
       <div className="min-h-0 flex-1">
-        <CodeEditor
-          ariaLabel={label}
-          readOnly
-          language={formatted !== null ? 'json' : languageOf(contentType)}
-          value={raw || formatted === null ? text : formatted}
-        />
+        {tree ? (
+          <JsonTree key={text} tree={tree} label={label} />
+        ) : (
+          <CodeEditor
+            ariaLabel={label}
+            readOnly
+            language={formatted !== null ? 'json' : languageOf(contentType)}
+            value={view === 'raw' || formatted === null ? text : formatted}
+          />
+        )}
       </div>
     </>
   );

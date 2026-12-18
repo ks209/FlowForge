@@ -34,9 +34,22 @@ const environmentKey = (projectId) => `reqo.environment.${projectId ?? 'none'}`;
  *
  * @param store the open requests, from createRequestStore. Other sections can add to it.
  */
-export function ClientPage({ active, store, backendStatus, projectState, project, onSelectProject, saveKey, onSaveAsked }) {
+export function ClientPage({
+  active,
+  store,
+  backendStatus,
+  projectState,
+  project,
+  onSelectProject,
+  saveKey,
+  onSaveAsked,
+  workspaceVersion = 0,
+}) {
   const ready = backendStatus.state === 'ready';
   const { data, error, load } = useWorkspace(project?.id ?? null, ready);
+  useEffect(() => {
+    if (workspaceVersion > 0) load();
+  }, [workspaceVersion, load]);
   useStore(store, () => store.version);
   const [storedEnvironmentId, setEnvironmentId] = useStoredState(environmentKey(project?.id));
   const [dialog, setDialog] = useState(null); // 'environments', 'curl', 'project', 'suggestions' or an element

@@ -42,6 +42,11 @@ test('shows the HTTPS calls of an app live, and opens one as a request', async (
     await expect(page.getByTestId('response-status')).toContainText('200');
     await expect(page.locator('.monaco-editor').getByText('"tea"')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('inspector.png') });
+    await page.getByRole('button', { name: 'Tree' }).click();
+    await page.getByRole('button', { name: 'Open 0' }).click();
+    await expect(page.getByRole('tree', { name: 'Response body' }).getByText('"tea"')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('inspector-tree.png') });
+    await page.getByRole('button', { name: 'Formatted' }).click();
 
     await page.getByRole('tab', { name: 'Request' }).click();
     await expect(page.getByText('Bearer sample-token')).toHaveCount(0);

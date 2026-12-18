@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
-import { fail, installWorkspaceBridge } from '@/test/fakeBridge';
+import { fail, installWorkspaceBridge, SHOP } from '@/test/fakeBridge';
 import { capturedRequest } from './capturedRequest';
 
 const call = (id, fields) => ({
@@ -96,6 +96,74 @@ describe('Network inspector', () => {
     expect(await navigator.clipboard.readText()).toBe('npm run inspector:sample -- "reqo:1:47321:secret"');
     await user.click(screen.getByRole('button', { name: 'Unpair every phone' }));
     expect(bridge.capture.resetPairing).toHaveBeenCalled();
+  });
+
+  it('saves the calls shown as a collection, each different call once', async () => {
+    const again = { ...call(2), id: 3, url: call(1).url };
+    const bridge = await start({ projects: [SHOP], captured: [call(1), call(2), again] });
+    await waitFor(() => expect(calls()).toHaveLength(3), { timeout: 3000 });
+    await user.click(screen.getByRole('button', { name: 'Save the calls' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Save as a collection…' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Project')).toHaveValue('shop');
+    expect(within(dialog).getByLabelText('Leave out credentials', { exact: false })).toBeChecked();
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'Shop calls');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Saved 2 requests in the collection “Shop calls”.')).toBeInTheDocument();
+    expect(bridge.collections.create).toHaveBeenCalledWith('shop', 'Shop calls');
+    expect(bridge.requests.create.mock.calls.map(([, { name }]) => name)).toEqual(['GET /items/1?a=1', 'GET /items/2?a=1']);
+    const [, { definition }] = bridge.requests.create.mock.calls[0];
+    expect(definition.url).toBe('https://api.test/items/1');
+    expect(definition.params).toEqual([{ name: 'a', value: '1', enabled: true }]);
+    expect(definition.auth.type).toBe('NONE');
+    expect(JSON.stringify(definition)).not.toContain('abc');
+  });
+
+  it('makes a workflow that sends the calls again in their order', async () => {
+    const again = { ...call(2), id: 3, url: call(1).url };
+    const bridge = await start({ projects: [SHOP], captured: [call(1), call(2), again] });
+    await waitFor(() => expect(calls()).toHaveLength(3), { timeout: 3000 });
+    await user.click(screen.getByRole('button', { name: 'Save the calls' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Make a workflow…' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('Leave out credentials', { exact: false }));
+    await user.click(within(dialog).getByRole('button', { name: 'Make workflow' }));
+
+    expect(await screen.findByText(/^Made the workflow .* with 3 steps, and saved its 2 requests/)).toBeInTheDocument();
+    const [first, second] = bridge.requests.create.mock.results.map(({ value }) => value);
+    const ids = [(await first).data.id, (await second).data.id];
+    expect(bridge.requests.create.mock.calls[0][1].definition.auth).toMatchObject({ type: 'BEARER', token: 'abc' });
+    const [workflowId, workflow] = bridge.workflows.update.mock.calls[0];
+    expect(workflowId).toBe(bridge.state.workflows[0].id);
+    expect(workflow.nodes.map(({ config }) => config)).toEqual([
+      { type: 'HTTP_REQUEST', requestId: ids[0] },
+      { type: 'HTTP_REQUEST', requestId: ids[1] },
+      { type: 'HTTP_REQUEST', requestId: ids[0] },
+    ]);
+    expect(workflow.edges).toEqual([
+      { source: workflow.nodes[0].id, target: workflow.nodes[1].id, branch: null },
+      { source: workflow.nodes[1].id, target: workflow.nodes[2].id, branch: null },
+    ]);
+  });
+
+  it('shows a JSON body as a tree to search and copy from', async () => {
+    const body = '{"order":{"id":12345678901234567890,"items":[{"name":"tea"}]},"ok":true}';
+    await start({ captured: [call(1, { response: { ...call(1).response, body } })] });
+    await user.click(await screen.findByRole('button', { name: /items\/1/ }, { timeout: 3000 }));
+    await user.click(await screen.findByRole('button', { name: 'Tree' }));
+    const tree = screen.getByRole('tree', { name: 'Response body' });
+    expect(tree).toHaveTextContent('12345678901234567890');
+    expect(within(tree).queryByText('"tea"')).not.toBeInTheDocument(); // deeper than shown at first
+
+    await user.type(screen.getByLabelText('Search the response body'), 'tea');
+    expect(within(tree).getByText('"tea"')).toBeInTheDocument();
+    expect(screen.getByText('1 found')).toBeInTheDocument();
+    await user.click(within(tree).getByRole('button', { name: 'Copy the path of name' }));
+    expect(await navigator.clipboard.readText()).toBe('$.order.items[0].name');
+    await user.click(within(tree).getByRole('button', { name: 'Copy id' }));
+    expect(await navigator.clipboard.readText()).toBe('12345678901234567890');
   });
 
   it('follows calls as they arrive, newest first, and filters them', async () => {

@@ -1,5 +1,6 @@
 import { ChevronDown, Circle, Copy, Download, Link2, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -15,6 +16,7 @@ import { api } from '@/services/api';
 import { capturedRequest } from './capturedRequest';
 import { ConnectPanel } from './ConnectPanel';
 import { toHar } from './har';
+import { SaveCallsDialog } from './SaveCallsDialog';
 import { useCapture } from './useCapture';
 
 /** The quick filters by outcome. A call without a response counts as failed. */
@@ -26,8 +28,12 @@ const OUTCOMES = [
   ['Failed', (status) => status === null],
 ];
 
-/** Shows the HTTP calls of Android apps that include the Reqo library, as they happen. */
-export function InspectorPage({ backendStatus, onOpenRequest }) {
+/**
+ * Shows the HTTP calls of Android apps that include the Reqo library, as they happen.
+ *
+ * @param onSaved called once calls were saved in a project, which the other sections then read again
+ */
+export function InspectorPage({ backendStatus, onOpenRequest, projects = [], projectId = null, onSaved }) {
   const capture = useCapture(backendStatus.state === 'ready');
   const { state, error, change, clear } = capture;
   const [storedWifi, setStoredWifi] = useStoredState('reqo.capture-wifi');
@@ -38,6 +44,8 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
   const [selectedId, setSelectedId] = useState(null);
   const [connecting, setConnecting] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [savingAs, setSavingAs] = useState(null); // 'collection' or 'workflow' while asking
+  const split = useDefaultLayout({ id: 'reqo.inspector', storage: localStorage });
   const list = useRef(null);
   const running = state?.running ?? false;
   const wifi = running ? state.wifi : storedWifi === 'on';
@@ -157,6 +165,17 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
                   <DropdownMenuItem onSelect={() => exportCalls(true)}>Export as HAR, without credentials</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" title="Save the calls shown in a project" aria-label="Save the calls" disabled={shown.length === 0}>
+                    <Save />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setSavingAs('collection')}>Save as a collection…</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setSavingAs('workflow')}>Make a workflow…</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               {running && (
                 <Button variant="ghost" size="icon" title="Connect an app" aria-label="Connect an app" onClick={() => setConnecting(true)}>
                   <Link2 />
@@ -180,8 +199,8 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
         )}
 
         {calls?.length > 0 ? (
-          <div className="flex min-h-0 flex-1">
-            <div className="flex w-[38%] min-w-72 shrink-0 flex-col border-r">
+          <Group orientation="horizontal" className="min-h-0 flex-1" {...split}>
+            <Panel id="calls" defaultSize="38" minSize={280} className="flex flex-col">
               <div className="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5" role="group" aria-label="Outcome">
                 <FilterChip active={outcome === null} onClick={() => setOutcome(null)}>
                   All <span className="text-muted-foreground tabular-nums">{inApp.length}</span>
@@ -229,15 +248,19 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
                   )}
                 </VirtualList>
               </div>
-            </div>
-            <div className="min-w-0 flex-1">
+            </Panel>
+            <Separator
+              aria-label="Resize the list"
+              className="w-px bg-border outline-none hover:bg-ring/60 focus-visible:bg-ring data-[separator=active]:bg-ring"
+            />
+            <Panel id="call" minSize={360}>
               {selected ? (
                 <CallDetails key={selected.id} summary={selected} onOpenRequest={onOpenRequest} />
               ) : (
                 <p className="p-4 text-muted-foreground">Choose a call to see it. Up and down move through the list.</p>
               )}
-            </div>
-          </div>
+            </Panel>
+          </Group>
         ) : (
           state && (
             <div className="min-h-0 flex-1 overflow-auto p-8">
@@ -255,6 +278,20 @@ export function InspectorPage({ backendStatus, onOpenRequest }) {
           )
         )}
       </section>
+      {savingAs && (
+        <SaveCallsDialog
+          workflow={savingAs === 'workflow'}
+          calls={shown}
+          projects={projects ?? []}
+          projectId={projectId}
+          onCancel={() => setSavingAs(null)}
+          onDone={(message) => {
+            setSavingAs(null);
+            setNotice(message);
+            onSaved?.();
+          }}
+        />
+      )}
       {connecting && connect && (
         <Dialog open onOpenChange={() => setConnecting(false)}>
           <DialogContent className="max-h-[90vh] max-w-2xl overflow-auto">

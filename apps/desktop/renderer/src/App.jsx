@@ -46,6 +46,8 @@ export function App() {
     setActiveId('client');
   };
   const saveAsked = useCallback(() => setSaveKey(null), []);
+  // Grows when another section has added to a project, so that the client reads its collections again.
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
 
   const section = sections.find(({ id }) => id === activeId);
   return (
@@ -60,6 +62,7 @@ export function App() {
         onSelectProject={setProjectId}
         saveKey={saveKey}
         onSaveAsked={saveAsked}
+        workspaceVersion={workspaceVersion}
       />
       {/* Kept once visited, with its undo history and any change that is still being saved. */}
       {workflowsOpened && (
@@ -76,7 +79,15 @@ export function App() {
       {activeId === 'dashboard' && (
         <DashboardPage backendStatus={backendStatus} projectState={projectState} onOpenProject={openProject} />
       )}
-      {activeId === 'inspector' && <InspectorPage backendStatus={backendStatus} onOpenRequest={openRequest} />}
+      {activeId === 'inspector' && (
+        <InspectorPage
+          backendStatus={backendStatus}
+          onOpenRequest={openRequest}
+          projects={projectState.projects ?? []}
+          projectId={project?.id ?? null}
+          onSaved={() => setWorkspaceVersion((version) => version + 1)}
+        />
+      )}
       {activeId === 'settings' && <SettingsPage theme={theme} onThemeChange={setTheme} />}
       {section.pending && <PendingPage section={section} />}
     </AppShell>
