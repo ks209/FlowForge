@@ -49,6 +49,8 @@ class CaptureService {
     private CaptureListener listener;
     private PhoneFinder finder; // only with Wi-Fi
     private final Set<String> chosenPhones = ConcurrentHashMap.newKeySet();
+    /** Apps that were disconnected, with their address. Kept while Reqo runs, until they are asked to connect. */
+    private final Map<String, String> refusedPhones = new ConcurrentHashMap<>();
     private boolean wifi;
     private String pairingCode;
     private String pairingLink;
@@ -80,9 +82,20 @@ class CaptureService {
 
     /** Connects to a phone that was found. */
     synchronized void connectPhone(String id) {
+        for (Phone phone : phones()) {
+            if (phone.id().equals(id) && phone.address() != null) {
+                allow(phone.address());
+            }
+        }
+        refusedPhones.remove(id);
         if (!finder().connect(id)) {
             throw new NotFoundException("Phone", id);
         }
+    }
+
+    /** Lets the apps at an address connect again, after they were disconnected. */
+    private void allow(String address) {
+        refusedPhones.values().removeIf(address::equals);
     }
 
     synchronized void connectAddress(String address) {
@@ -91,7 +104,9 @@ class CaptureService {
             throw problem(HttpStatus.BAD_REQUEST, "INVALID_ADDRESS", "Enter an IP address, such as 192.168.1.20.", null);
         }
         try {
-            finder().connect(InetAddress.getByName(text));
+            PhoneFinder finder = finder();
+            allow(text);
+            finder.connect(InetAddress.getByName(text));
         } catch (UnknownHostException e) {
             throw new IllegalStateException(e); // Not for an IP address.
         }
@@ -184,7 +199,7 @@ class CaptureService {
                 : new InetSocketAddress("127.0.0.1", properties.port());
         CaptureListener next = null;
         try {
-            next = new CaptureListener(address, pairing, store, json);
+            next = new CaptureListener(address, pairing, store, json, refusedPhones);
             next.open();
             pairingCode = "reqo:1:" + properties.port() + ":" + pairing.token();
             pairingLink = link(pairingCode, overWifi ? addresses() : List.of());

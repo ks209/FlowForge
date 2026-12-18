@@ -71,6 +71,7 @@ class PhoneFinder implements AutoCloseable {
             return false;
         }
         chosen.addAll(identities(id, phone));
+        log.info("Asked {} at {} to connect", phone.name(), phone.address());
         invite(phone.address(), true);
         return true;
     }
@@ -78,6 +79,7 @@ class PhoneFinder implements AutoCloseable {
     /** Asks whatever app runs at the address, which also works where phones cannot be found. */
     void connect(InetAddress address) {
         chosen.add(address.getHostAddress());
+        log.info("Asked the apps at {} to connect", address.getHostAddress());
         inviteAll(address, true);
     }
 

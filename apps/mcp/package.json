@@ -1,0 +1,19 @@
+{
+  "name": "@reqo/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lets AI assistants such as Claude use Reqo while it runs, through the Model Context Protocol",
+  "type": "module",
+  "main": "server.mjs",
+  "bin": {
+    "reqo-mcp": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  }
+}

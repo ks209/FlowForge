@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/services/api';
+import { useWorkspaceChanges } from '@/services/workspaceChanges';
 
 /** A project's collections, request summaries and environments. `data` is null until loaded, or without a project. */
 export function useWorkspace(projectId, ready) {
@@ -7,6 +8,7 @@ export function useWorkspace(projectId, ready) {
   const [error, setError] = useState(null);
   const current = useRef(projectId);
   const loads = useRef(0);
+  const { revision } = useWorkspaceChanges();
 
   /**
    * Loads the project that is current when it is called. A dialog can create the first project and then add to it,
@@ -34,7 +36,7 @@ export function useWorkspace(projectId, ready) {
   useEffect(() => {
     current.current = projectId;
     if (ready) load();
-  }, [ready, projectId, load]);
+  }, [ready, projectId, load, revision]);
 
   // What was loaded for the previous project must not show up under this one.
   const data = loaded?.projectId === projectId ? loaded : null;

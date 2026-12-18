@@ -1,3 +1,4 @@
+import { Logo } from '@/components/Logo';
 import { cn } from '@/lib/utils';
 import { sections } from './sections';
 import { StatusBar } from './StatusBar';
@@ -7,6 +8,9 @@ export function AppShell({ activeId, onNavigate, backendStatus, children }) {
     <div className="flex h-full flex-col">
       <div className="flex min-h-0 flex-1">
         <nav aria-label="Main" className="w-[76px] shrink-0 overflow-y-auto p-1.5 [scrollbar-width:none]">
+          <div className="flex h-12 items-center justify-center" title={`Reqo ${backendStatus?.version ? `v${backendStatus.version}` : ''}`.trim()}>
+            <Logo className="size-8 drop-shadow-sm" />
+          </div>
           <ul className="space-y-1">
             {sections.map(({ id, label, short, icon: Icon }, index) => {
               const active = id === activeId;

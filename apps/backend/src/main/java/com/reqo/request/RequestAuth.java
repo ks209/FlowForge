@@ -23,7 +23,7 @@ public record RequestAuth(
         keyIn = keyIn == null ? KeyIn.HEADER : keyIn;
     }
 
-    RequestAuth mapCredentials(UnaryOperator<String> operation) {
+    public RequestAuth mapCredentials(UnaryOperator<String> operation) {
         return new RequestAuth(type, apply(operation, token), username, apply(operation, password),
                 keyName, apply(operation, keyValue), keyIn);
     }

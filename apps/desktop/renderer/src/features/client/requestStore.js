@@ -186,13 +186,15 @@ export function createRequestStore() {
       });
     },
 
-    async send(key, environmentId) {
-      const { sending, definition } = tabs.get(key);
+    /** `projectId` is the project shown, kept in the history with a request that is not saved. */
+    async send(key, environmentId, projectId = null) {
+      const { sending, definition, requestId, name } = tabs.get(key);
+      const from = { projectId: tabs.get(key).projectId ?? projectId, requestId, name };
       if (sending) return;
       store.patch(key, { sending: true });
       let result;
       try {
-        result = await api.requests.send(environmentId, definition);
+        result = await api.requests.send(environmentId, definition, from);
       } catch (cause) {
         result = { url: null, response: null, error: { code: cause.code, message: cause.message } };
       }

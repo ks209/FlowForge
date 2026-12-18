@@ -1,9 +1,12 @@
 package com.reqo.request;
 
+import com.reqo.history.HistoryService;
 import com.reqo.request.send.SendInput;
 import com.reqo.request.send.SendResult;
 import com.reqo.request.send.SendService;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,9 +22,13 @@ import org.springframework.web.bind.annotation.RestController;
 class RequestController {
 
     private final RequestService requests;
-    private final SendService sender;
+    private static final Logger log = LoggerFactory.getLogger(RequestController.class);
 
-    RequestController(RequestService requests, SendService sender) {
+    private final SendService sender;
+    private final HistoryService history;
+
+    RequestController(RequestService requests, SendService sender, HistoryService history) {
+        this.history = history;
         this.requests = requests;
         this.sender = sender;
     }
@@ -56,6 +63,13 @@ class RequestController {
     /** Sends a request as edited, saved or not. A failed send is a normal result, not an HTTP error. */
     @PostMapping("/api/requests/send")
     SendResult send(@Valid @RequestBody SendInput input) {
-        return sender.send(input);
+        SendResult result = sender.send(input);
+        try {
+            history.record(input, result);
+        } catch (RuntimeException e) {
+            // The response matters more than its place in the history.
+            log.warn("Could not add a sent request to the history", e);
+        }
+        return result;
     }
 }

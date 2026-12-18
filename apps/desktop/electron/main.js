@@ -2,9 +2,10 @@ const fs = require('node:fs');
 const { writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, protocol, safeStorage, session } = require('electron');
+const { createAgentBridge } = require('./agent-bridge');
 const { BackendManager } = require('./backend-manager');
 const { loadEncryptionKey } = require('./encryption-key');
-const { registerIpc } = require('./ipc');
+const { createHandlers, registerIpc } = require('./ipc');
 const { SCHEME, ORIGIN, createRendererHandler } = require('./renderer-protocol');
 
 // Development overrides are ignored in an installed app.
@@ -16,6 +17,7 @@ else moveFormerData();
 const rendererOrigin = devServerUrl ? new URL(devServerUrl).origin : ORIGIN;
 
 let mainWindow = null;
+let agent = null;
 
 /**
  * The app was called FlowForge, and its data is in a folder of that name. Moves it to the new one, once. If it cannot be
@@ -45,7 +47,9 @@ let backend = null;
 let backendStopped = false;
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  // corsEnabled lets the playground's sandboxed preview, which has no origin, load the app's scripts. Only scripts
+  // allow that, by the header renderer-protocol.js gives them.
+  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
 // Two instances would run two backends against one database.
@@ -81,10 +85,51 @@ function launch() {
       mainWindow.webContents.send('backend:status-changed', status);
     }
   });
-  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile });
+  agent = createAgent();
+  registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin: rendererOrigin, saveFile, agent });
 
   createWindow();
   backend.start();
+  agent.restore();
+}
+
+/**
+ * AI assistants' access to Reqo, through its MCP server (apps/mcp). Off until the user turns it on in Settings, and
+ * remembered. While on, agent.json in the user data folder tells the MCP server how to connect.
+ */
+function createAgent() {
+  const settingsFile = path.join(app.getPath('userData'), 'agent-settings.json');
+  const bridge = createAgentBridge({
+    handlers: createHandlers(backend, nativeTheme, null),
+    file: path.join(app.getPath('userData'), 'agent.json'),
+    onChange: (operation) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('workspace:changed', operation);
+    },
+    log: (line) => console.log(`[agent] ${line}`),
+  });
+  const serverPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'mcp', 'server.mjs')
+    : path.join(__dirname, '..', '..', 'mcp', 'server.mjs');
+  const state = () => ({ enabled: bridge.running, serverPath, connectionFile: path.join(app.getPath('userData'), 'agent.json') });
+  return {
+    bridge,
+    state,
+    async setEnabled(enabled) {
+      await writeFile(settingsFile, JSON.stringify({ enabled }), 'utf8');
+      await (enabled ? bridge.start() : bridge.stop());
+      return state();
+    },
+    /** Starts it if it was on, and otherwise removes what a crash may have left. */
+    async restore() {
+      let enabled = false;
+      try {
+        enabled = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).enabled === true;
+      } catch {
+        // Never turned on.
+      }
+      await (enabled ? bridge.start() : bridge.stop()).catch((error) => console.warn(`[agent] ${error.message}`));
+    },
+  };
 }
 
 function backendPaths() {
@@ -113,6 +158,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     autoHideMenuBar: true,
+    icon: path.join(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0c0f' : '#eceef2',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -135,7 +181,7 @@ function createWindow() {
 function stopBackendBeforeQuit(event) {
   if (backendStopped || !backend) return;
   event.preventDefault();
-  backend.stop().finally(() => {
+  Promise.allSettled([agent?.bridge.stop(), backend.stop()]).finally(() => {
     backendStopped = true;
     app.quit();
   });

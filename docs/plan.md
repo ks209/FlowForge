@@ -7,15 +7,31 @@ Milestones are built one at a time, and each starts when the owner says so.
 | 1 | Desktop foundation | Built |
 | 2 | API client | Built |
 | 3 | Visual workflow builder, and the mobile network inspector | Built. Part B is not tried on an Android device yet |
-| 4 | Execution engine and history | Planned |
+| 4 | Execution engine and history | Built |
 | 5 | Stateful mock servers | Planned |
 | 6 | AI integration | Planned |
-| 7 | UI playground | Planned |
+| 7 | UI playground | Built, a first version |
 | 8 | Release | Planned |
 
 ## Milestone 3, part A: visual workflow builder
 
 Built, as described in the original brief. Running workflows, with the panel for logs and responses, is milestone 4.
+
+## Milestone 4: execution engine and history
+
+Built. Workflows run in the backend, step by step, and each run is kept with what every step did. Requests sent from
+the API client are kept with their responses. Both are shown in History. Runs go one step at a time: steps that could run
+at the same time do not yet.
+
+## AI assistants
+
+Not in the original plan. Built: an MCP server, so Claude and other assistants can build, send and run what people do
+in Reqo, without seeing secrets. Next could come: letting an assistant read a run as it goes, and asking before changes.
+
+## Milestone 7: UI playground
+
+A first version is built: a React component written beside its live preview, fed with a sample, your own JSON or a
+response from History. Not yet: saving several playgrounds, sharing them, or using components from a library.
 
 ## Milestone 3, part B: mobile network inspector
 

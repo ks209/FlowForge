@@ -1,0 +1,522 @@
+package com.reqo.execution;
+
+import com.jayway.jsonpath.InvalidPathException;
+import com.jayway.jsonpath.JsonPath;
+import com.jayway.jsonpath.PathNotFoundException;
+import com.reqo.common.error.NotFoundException;
+import com.reqo.common.security.SecretUnreadableException;
+import com.reqo.common.variables.CircularVariableException;
+import com.reqo.common.variables.VariableInterpolator;
+import com.reqo.execution.StepResult.CheckResult;
+import com.reqo.execution.StepResult.Status;
+import com.reqo.request.RequestDefinition;
+import com.reqo.request.RequestResponse;
+import com.reqo.request.send.SendResult;
+import com.reqo.request.send.SendResult.Response;
+import com.reqo.workflow.EdgeDto;
+import com.reqo.workflow.EdgeDto.Branch;
+import com.reqo.workflow.NodeConfig;
+import com.reqo.workflow.NodeConfig.Operator;
+import com.reqo.workflow.NodeConfig.Source;
+import com.reqo.workflow.NodeDto;
+import com.reqo.workflow.WorkflowGraph;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Runs the steps of a workflow one at a time, each after the steps it is connected to. A step runs when at least one
+ * connection into it is taken: its step ran, and a condition's branch matches. Otherwise it is skipped. The first step
+ * that fails ends the run.
+ */
+class WorkflowEngine {
+
+    /** Longer bodies are cut short in what a run keeps. */
+    static final int MAX_BODY_CHARS = 256_000;
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    /** What the engine needs from the rest of Reqo. */
+    interface Services {
+        RequestResponse request(String requestId);
+
+        SendResult send(RequestDefinition definition, Function<String, String> lookup);
+    }
+
+    /** Thrown when a run is stopped. */
+    static class Stopped extends RuntimeException {
+        Stopped() {
+            super("Stopped", null, false, false);
+        }
+    }
+
+    /** The end of a run. */
+    record Outcome(RunStatus status, String message, List<StepResult> steps, Map<String, String> variables) {}
+
+    private final List<NodeDto> nodes;
+    private final List<EdgeDto> edges;
+    private final Services services;
+    private final Function<String, String> environment;
+    private final Clock clock;
+    private final Consumer<Progress> progress;
+
+    private final Map<String, String> variables = new LinkedHashMap<>();
+    private final List<StepResult> steps = new ArrayList<>();
+    private final Map<String, Boolean> ran = new HashMap<>();
+    private final Map<String, Branch> branches = new HashMap<>();
+    /** The responses so far, in the order they came. */
+    private final LinkedHashMap<String, Response> responses = new LinkedHashMap<>();
+    private volatile boolean stopped;
+
+    /** The steps so far, and the variables, after each change. */
+    record Progress(List<StepResult> steps, Map<String, String> variables) {}
+
+    WorkflowEngine(List<NodeDto> nodes, List<EdgeDto> edges, Services services, Function<String, String> environment,
+            Clock clock, Consumer<Progress> progress) {
+        this.nodes = nodes;
+        this.edges = edges;
+        this.services = services;
+        this.environment = environment;
+        this.clock = clock;
+        this.progress = progress;
+    }
+
+    /** Asks the run to end. A step that waits ends at once; a request that is being sent ends when it returns. */
+    void stop() {
+        stopped = true;
+    }
+
+    Outcome run() {
+        WorkflowGraph graph = new WorkflowGraph(nodes, edges);
+        for (NodeDto node : order()) {
+            if (stopped) {
+                return end(RunStatus.CANCELLED, "Stopped before “" + label(node) + "”.");
+            }
+            if (!taken(node)) {
+                ran.put(node.id(), false);
+                add(StepResult.skipped(node.id(), node.name(), type(node), skipReason(node)));
+                continue;
+            }
+            Instant started = clock.instant();
+            add(StepResult.running(node.id(), node.name(), type(node), started));
+            StepResult result;
+            try {
+                result = runStep(node, graph, started);
+            } catch (Stopped e) {
+                replaceLast(finished(node, started, Status.FAILED, "Stopped while it ran."));
+                return end(RunStatus.CANCELLED, "Stopped during “" + label(node) + "”.");
+            } catch (StepFailure e) {
+                replaceLast(e.result != null ? e.result : finished(node, started, Status.FAILED, e.getMessage()));
+                return end(RunStatus.FAILED, "“" + label(node) + "” failed: " + e.getMessage());
+            }
+            ran.put(node.id(), true);
+            replaceLast(result);
+            if (stopped) {
+                return end(RunStatus.CANCELLED, "Stopped after “" + label(node) + "”.");
+            }
+        }
+        return end(RunStatus.PASSED, null);
+    }
+
+    // --- order and branches
+
+    /** Each step after those it depends on; among those that are ready, the highest on the canvas first. */
+    private List<NodeDto> order() {
+        Map<String, Integer> waiting = new HashMap<>();
+        Map<String, List<String>> after = new HashMap<>();
+        Map<String, NodeDto> byId = new HashMap<>();
+        for (NodeDto node : nodes) {
+            byId.put(node.id(), node);
+            waiting.put(node.id(), 0);
+            after.put(node.id(), new ArrayList<>());
+        }
+        for (EdgeDto edge : edges) {
+            if (byId.containsKey(edge.source()) && byId.containsKey(edge.target())) {
+                after.get(edge.source()).add(edge.target());
+                waiting.merge(edge.target(), 1, Integer::sum);
+            }
+        }
+        PriorityQueue<NodeDto> ready = new PriorityQueue<>(
+                Comparator.comparingInt(NodeDto::y).thenComparingInt(NodeDto::x).thenComparingInt(nodes::indexOf));
+        nodes.stream().filter(node -> waiting.get(node.id()) == 0).forEach(ready::add);
+        List<NodeDto> order = new ArrayList<>();
+        while (!ready.isEmpty()) {
+            NodeDto node = ready.remove();
+            order.add(node);
+            for (String next : after.get(node.id())) {
+                if (waiting.merge(next, -1, Integer::sum) == 0) {
+                    ready.add(byId.get(next));
+                }
+            }
+        }
+        return order;
+    }
+
+    private boolean taken(NodeDto node) {
+        List<EdgeDto> incoming = incoming(node);
+        return incoming.isEmpty() || incoming.stream().anyMatch(edge -> Boolean.TRUE.equals(ran.get(edge.source()))
+                && (edge.branch() == null || edge.branch() == branches.get(edge.source())));
+    }
+
+    private String skipReason(NodeDto node) {
+        boolean afterCondition = incoming(node).stream().anyMatch(edge -> edge.branch() != null
+                && Boolean.TRUE.equals(ran.get(edge.source())));
+        return afterCondition ? "Skipped: the condition went the other way." : "Skipped: the steps before it were skipped.";
+    }
+
+    private List<EdgeDto> incoming(NodeDto node) {
+        return edges.stream().filter(edge -> edge.target().equals(node.id())).toList();
+    }
+
+    // --- steps
+
+    private StepResult runStep(NodeDto node, WorkflowGraph graph, Instant started) {
+        return switch (node.config()) {
+            case NodeConfig.HttpRequest config -> sendRequest(node, config, started);
+            case NodeConfig.MockRequest config -> mock(node, config, started);
+            case NodeConfig.ExtractVariable config -> extract(node, config, graph, started);
+            case NodeConfig.Assertion config -> assertion(node, config, graph, started);
+            case NodeConfig.Condition config -> condition(node, config, started);
+            case NodeConfig.Delay config -> {
+                sleep(config.milliseconds());
+                yield finished(node, started, Status.PASSED, "Waited " + config.milliseconds() + " ms.");
+            }
+            case NodeConfig.Transform config -> transform(node, config, started);
+        };
+    }
+
+    private StepResult sendRequest(NodeDto node, NodeConfig.HttpRequest config, Instant started) {
+        RequestResponse saved;
+        try {
+            saved = services.request(config.requestId());
+        } catch (NotFoundException e) {
+            throw new StepFailure("The request was deleted. Choose another one.", null);
+        }
+        RequestDefinition definition = saved.definition();
+        // A step without a name of its own is shown by its request's, as on the canvas.
+        String name = node.name().isEmpty() ? saved.name() : node.name();
+        SendResult result = services.send(definition, this::lookup);
+        if (stopped) {
+            throw new Stopped();
+        }
+        StepResult.Sent sent = new StepResult.Sent(definition.method().name(),
+                result.url() != null ? result.url() : definition.url());
+        if (result.error() != null) {
+            throw new StepFailure(result.error().message(), new StepResult(node.id(), name, type(node),
+                    Status.FAILED, result.error().message(), started, elapsed(started), null, sent, null, null, null));
+        }
+        Response response = shortened(result.response());
+        responses.put(node.id(), response);
+        return new StepResult(node.id(), name, type(node), Status.PASSED, describe(response), started,
+                elapsed(started), null, sent, response, null, null);
+    }
+
+    private StepResult mock(NodeDto node, NodeConfig.MockRequest config, Instant started) {
+        sleep(config.milliseconds());
+        String body = interpolate(config.body());
+        String trimmed = body.strip();
+        boolean json = trimmed.startsWith("{") || trimmed.startsWith("[");
+        Response response = shortened(new Response(config.status(), "", List.of(),
+                json ? "application/json" : "text/plain", body, false,
+                body.getBytes(StandardCharsets.UTF_8).length, config.milliseconds()));
+        responses.put(node.id(), response);
+        return new StepResult(node.id(), node.name(), type(node), Status.PASSED, describe(response), started,
+                elapsed(started), null, null, response, null, null);
+    }
+
+    private StepResult extract(NodeDto node, NodeConfig.ExtractVariable config, WorkflowGraph graph,
+            Instant started) {
+        Response response = responseFor(node, config.from(), graph);
+        Map<String, String> set = new LinkedHashMap<>();
+        for (NodeConfig.Extraction extraction : config.variables()) {
+            String value = read(response, extraction.source(), extraction.path());
+            if (value == null) {
+                String message = where(extraction.source(), extraction.path()) + " found nothing.";
+                throw new StepFailure(message, new StepResult(node.id(), node.name(), type(node), Status.FAILED,
+                        message, started, elapsed(started), null, null, null, Map.copyOf(set), null));
+            }
+            variables.put(extraction.name(), value);
+            set.put(extraction.name(), value);
+        }
+        return new StepResult(node.id(), node.name(), type(node), Status.PASSED,
+                "Set " + String.join(", ", set.keySet()) + ".", started, elapsed(started), null, null, null, set, null);
+    }
+
+    private StepResult assertion(NodeDto node, NodeConfig.Assertion config, WorkflowGraph graph, Instant started) {
+        Response response = responseFor(node, config.from(), graph);
+        List<CheckResult> checks = new ArrayList<>();
+        for (NodeConfig.Check check : config.checks()) {
+            String actual = read(response, check.source(), check.path());
+            String expected = interpolate(check.expected());
+            checks.add(new CheckResult(where(check.source(), check.path()) + " " + words(check.operator())
+                    + (check.operator() == Operator.EXISTS ? "" : " " + expected),
+                    compare(actual, check.operator(), expected), actual));
+        }
+        long failed = checks.stream().filter(check -> !check.passed()).count();
+        if (failed > 0) {
+            String message = failed == 1 ? "1 check failed." : failed + " checks failed.";
+            throw new StepFailure(message, new StepResult(node.id(), node.name(), type(node), Status.FAILED, message,
+                    started, elapsed(started), null, null, null, null, checks));
+        }
+        return new StepResult(node.id(), node.name(), type(node), Status.PASSED,
+                checks.size() == 1 ? "The check passed." : "All " + checks.size() + " checks passed.", started,
+                elapsed(started), null, null, null, null, checks);
+    }
+
+    private StepResult condition(NodeDto node, NodeConfig.Condition config, Instant started) {
+        String left = interpolate(config.left());
+        String right = interpolate(config.right());
+        boolean holds = compare(left, config.operator(), right);
+        Branch branch = holds ? Branch.TRUE : Branch.FALSE;
+        branches.put(node.id(), branch);
+        String description = "“" + left + "” " + words(config.operator())
+                + (config.operator() == Operator.EXISTS ? "" : " “" + right + "”");
+        return new StepResult(node.id(), node.name(), type(node), Status.PASSED,
+                (holds ? "True: " : "False: ") + description, started, elapsed(started), branch, null, null, null,
+                null);
+    }
+
+    private StepResult transform(NodeDto node, NodeConfig.Transform config, Instant started) {
+        Map<String, String> set = new LinkedHashMap<>();
+        for (NodeConfig.Assignment assignment : config.variables()) {
+            String value = interpolate(assignment.value());
+            variables.put(assignment.name(), value);
+            set.put(assignment.name(), value);
+        }
+        return new StepResult(node.id(), node.name(), type(node), Status.PASSED,
+                "Set " + String.join(", ", set.keySet()) + ".", started, elapsed(started), null, null, null, set, null);
+    }
+
+    // --- values
+
+    private String lookup(String name) {
+        return variables.containsKey(name) ? variables.get(name) : environment.apply(name);
+    }
+
+    private String interpolate(String text) {
+        VariableInterpolator interpolator = new VariableInterpolator(this::lookup);
+        String result;
+        try {
+            result = interpolator.apply(text);
+        } catch (CircularVariableException e) {
+            throw new StepFailure(e.getMessage(), null);
+        } catch (SecretUnreadableException e) {
+            throw new StepFailure("A secret variable in this environment cannot be read. Enter its value again.", null);
+        }
+        if (!interpolator.missing().isEmpty()) {
+            throw new StepFailure("No variable is named " + String.join(", ", interpolator.missing()) + ".", null);
+        }
+        return result;
+    }
+
+    /** The response chosen in the step, or the latest of those before it. */
+    private Response responseFor(NodeDto node, String from, WorkflowGraph graph) {
+        if (!from.isEmpty()) {
+            Response response = responses.get(from);
+            if (response == null) {
+                throw new StepFailure("The chosen request did not run.", null);
+            }
+            return response;
+        }
+        Set<String> before = graph.upstream(node.id());
+        Response latest = null;
+        for (Map.Entry<String, Response> entry : responses.entrySet()) {
+            if (before.contains(entry.getKey())) {
+                latest = entry.getValue();
+            }
+        }
+        if (latest == null) {
+            throw new StepFailure("No request ran before it.", null);
+        }
+        return latest;
+    }
+
+    /** Gives null when nothing is found. */
+    static String read(Response response, Source source, String path) {
+        return switch (source) {
+            case STATUS -> String.valueOf(response.status());
+            case TIME -> String.valueOf(response.durationMs());
+            case HEADER -> response.headers().stream().filter(header -> header.name().equalsIgnoreCase(path))
+                    .map(SendResult.Header::value).findFirst().orElse(null);
+            case BODY -> {
+                String body = response.body();
+                if (body == null) {
+                    yield null;
+                }
+                if (path.isBlank()) {
+                    yield body;
+                }
+                try {
+                    Object value = JsonPath.read(body, path);
+                    yield value instanceof String text ? text
+                            : value instanceof Map<?, ?> || value instanceof List<?> ? JSON.writeValueAsString(value)
+                            : String.valueOf(value);
+                } catch (PathNotFoundException e) {
+                    yield null;
+                } catch (InvalidPathException e) {
+                    // Also when the body is not JSON.
+                    yield null;
+                }
+            }
+        };
+    }
+
+    /** Numbers are compared as numbers, everything else as text. Nothing found only passes "does not equal". */
+    static boolean compare(String actual, Operator operator, String expected) {
+        if (operator == Operator.EXISTS) {
+            return actual != null;
+        }
+        if (actual == null) {
+            return operator == Operator.NOT_EQUALS;
+        }
+        BigDecimal left = number(actual);
+        BigDecimal right = number(expected);
+        boolean numbers = left != null && right != null;
+        return switch (operator) {
+            case EQUALS -> numbers ? left.compareTo(right) == 0 : actual.equals(expected);
+            case NOT_EQUALS -> numbers ? left.compareTo(right) != 0 : !actual.equals(expected);
+            case CONTAINS -> actual.contains(expected);
+            case GREATER_THAN -> numbers && left.compareTo(right) > 0;
+            case LESS_THAN -> numbers && left.compareTo(right) < 0;
+            case EXISTS -> true;
+        };
+    }
+
+    private static BigDecimal number(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text.strip());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String where(Source source, String path) {
+        return switch (source) {
+            case STATUS -> "Status";
+            case TIME -> "Time";
+            case HEADER -> "Header " + path;
+            case BODY -> path.isBlank() ? "Body" : path;
+        };
+    }
+
+    private static String words(Operator operator) {
+        return switch (operator) {
+            case EQUALS -> "equals";
+            case NOT_EQUALS -> "does not equal";
+            case CONTAINS -> "contains";
+            case GREATER_THAN -> "is greater than";
+            case LESS_THAN -> "is less than";
+            case EXISTS -> "exists";
+        };
+    }
+
+    // --- bookkeeping
+
+    private void sleep(long milliseconds) {
+        long until = System.nanoTime() + milliseconds * 1_000_000;
+        try {
+            while (!stopped) {
+                long left = until - System.nanoTime();
+                if (left <= 0) {
+                    return;
+                }
+                Thread.sleep(Math.min(left / 1_000_000 + 1, 100));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        throw new Stopped();
+    }
+
+    private StepResult finished(NodeDto node, Instant started, Status status, String message) {
+        return new StepResult(node.id(), node.name(), type(node), status, message, started, elapsed(started), null,
+                null, null, null, null);
+    }
+
+    private long elapsed(Instant started) {
+        return Math.max(0, clock.millis() - started.toEpochMilli());
+    }
+
+    private void add(StepResult step) {
+        steps.add(step);
+        publish();
+    }
+
+    private void replaceLast(StepResult step) {
+        steps.set(steps.size() - 1, step);
+        publish();
+    }
+
+    private void publish() {
+        progress.accept(new Progress(List.copyOf(steps), Map.copyOf(variables)));
+    }
+
+    private Outcome end(RunStatus status, String message) {
+        return new Outcome(status, message, List.copyOf(steps), new LinkedHashMap<>(variables));
+    }
+
+    private static Response shortened(Response response) {
+        String body = response.body();
+        if (body == null || body.length() <= MAX_BODY_CHARS) {
+            return response;
+        }
+        return new Response(response.status(), response.reason(), response.headers(), response.contentType(),
+                body.substring(0, MAX_BODY_CHARS), true, response.sizeBytes(), response.durationMs());
+    }
+
+    private static String describe(Response response) {
+        return (response.status() + " " + response.reason()).strip() + " · " + response.durationMs() + " ms";
+    }
+
+    private static String type(NodeDto node) {
+        return switch (node.config()) {
+            case NodeConfig.HttpRequest ignored -> "HTTP_REQUEST";
+            case NodeConfig.ExtractVariable ignored -> "EXTRACT_VARIABLE";
+            case NodeConfig.Assertion ignored -> "ASSERTION";
+            case NodeConfig.Condition ignored -> "CONDITION";
+            case NodeConfig.Delay ignored -> "DELAY";
+            case NodeConfig.Transform ignored -> "TRANSFORM";
+            case NodeConfig.MockRequest ignored -> "MOCK_REQUEST";
+        };
+    }
+
+    private static String label(NodeDto node) {
+        if (!node.name().isEmpty()) {
+            return node.name();
+        }
+        return switch (node.config()) {
+            case NodeConfig.HttpRequest ignored -> "HTTP request";
+            case NodeConfig.ExtractVariable ignored -> "Extract variables";
+            case NodeConfig.Assertion ignored -> "Assertion";
+            case NodeConfig.Condition ignored -> "Condition";
+            case NodeConfig.Delay ignored -> "Delay";
+            case NodeConfig.Transform ignored -> "Transform";
+            case NodeConfig.MockRequest ignored -> "Mock request";
+        };
+    }
+
+    /** A step that failed, with what it did up to then, or null to describe it from its message. */
+    private static class StepFailure extends RuntimeException {
+        final StepResult result;
+
+        StepFailure(String message, StepResult result) {
+            super(message, null, false, false);
+            this.result = result;
+        }
+    }
+}

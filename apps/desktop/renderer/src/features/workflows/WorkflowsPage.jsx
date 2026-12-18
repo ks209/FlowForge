@@ -11,10 +11,11 @@ import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog';
 import { ProjectPicker } from '@/features/projects/ProjectPicker';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api';
+import { useWorkspaceChanges } from '@/services/workspaceChanges';
 import { WorkflowEditor } from './WorkflowEditor';
 
 /** The workflows of a project and an editor for one of them. Nothing here needs to be saved by hand. */
-export default function WorkflowsPage({ active, backendStatus, projectState, project, onSelectProject }) {
+export default function WorkflowsPage({ active, backendStatus, projectState, project, onSelectProject, workflowWanted }) {
   const ready = backendStatus.state === 'ready';
   const projectId = project?.id ?? null;
   const { data: workspace } = useWorkspace(projectId, ready && active);
@@ -22,6 +23,7 @@ export default function WorkflowsPage({ active, backendStatus, projectState, pro
   const [open, setOpen] = useState(null); // the workflow being edited, as loaded
   const [error, setError] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const changes = useWorkspaceChanges();
   const saver = useRef(null);
   const workflows = loaded?.projectId === projectId ? loaded.workflows : null;
   const shown = open?.projectId === projectId ? open : null;
@@ -37,9 +39,30 @@ export default function WorkflowsPage({ active, backendStatus, projectState, pro
 
   useEffect(() => {
     if (ready && active && projectId) load();
-  }, [ready, active, projectId, load]);
+  }, [ready, active, projectId, load, changes.revision]);
 
   const openId = open?.id;
+  // An assistant changed a workflow: the open one is saved, then shown as it now is.
+  useEffect(() => {
+    if (!openId || !changes.operation?.startsWith('workflows:')) return undefined;
+    let current = true;
+    (async () => {
+      if (saver.current && !(await saver.current.flush())) return;
+      let workflow = null;
+      try {
+        workflow = await api.workflows.get(openId);
+      } catch {
+        // Deleted.
+      }
+      if (!current) return;
+      setOpen((now) =>
+        now?.id !== openId ? now : workflow && { ...workflow, projectId: now.projectId, reloads: (now.reloads ?? 0) + 1 },
+      );
+    })().catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [openId, changes]);
   // Another section may have deleted or renamed requests, which changes what the steps need.
   useEffect(() => {
     if (!ready || !active || !openId) return undefined;
@@ -65,6 +88,12 @@ export default function WorkflowsPage({ active, backendStatus, projectState, pro
       setError(cause.message);
     }
   };
+  // Asked for elsewhere, such as in the quick-open palette.
+  useEffect(() => {
+    if (workflowWanted) openWorkflow(workflowWanted.id);
+    // Only when a new one is asked for: openWorkflow changes at every render.
+  }, [workflowWanted]);
+
   const save = async (id, workflow) => {
     const saved = await api.workflows.update(id, workflow);
     setLoaded((now) => now && { ...now, workflows: now.workflows.map((item) => (item.id === id ? { id, name: saved.name } : item)) });
@@ -178,7 +207,7 @@ export default function WorkflowsPage({ active, backendStatus, projectState, pro
             <div className="min-h-0 flex-1">
               {shown ? (
                 <WorkflowEditor
-                  key={shown.id}
+                  key={`${shown.id}:${shown.reloads ?? 0}`}
                   workflow={shown}
                   active={active && !dialog}
                   save={(workflow) => save(shown.id, workflow)}

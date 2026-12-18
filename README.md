@@ -1,11 +1,14 @@
+<img src="apps/desktop/build/icon.svg" alt="" width="72" align="left">
+
 # Reqo
 
 A local-first desktop app for building, testing and simulating API workflows.
 
-**Status:** Milestones 1 (desktop foundation), 2 (API client) and 3 (workflow builder and network inspector) are built.
-Workflows can be built and saved, but not run yet. The inspector has not been tried on an Android device yet. What comes next is in [the plan](docs/plan.md). You can test a request at once or from a
-cURL command, organise requests in the collections of a project, define environments with variables and secrets, and send requests and inspect the responses.
-The other sections of the app are labelled "Not built yet".
+**Status:** Milestones 1 (desktop foundation), 2 (API client), 3 (workflow builder and network inspector), 4 (running
+workflows, and history) and 7 (UI playground) are built. The inspector has not been tried on an Android device yet. What
+comes next is in [the plan](docs/plan.md). You can test a request at once or from a cURL command, organise requests in the
+collections of a project, define environments with variables and secrets, send requests and inspect the responses, run
+workflows, look back at what was sent and run, and preview a UI built on a response. Mock servers are labelled "Not built yet".
 
 ## Requirements
 
@@ -25,7 +28,8 @@ Run these from the repository root.
 | `npm run build` | Builds the backend JAR and the renderer. |
 | `npm start` | Runs the app from those builds. |
 | `npm run dev` | Runs the app with hot reload for the renderer. Needs the JAR: run `npm run build:backend` first, and again after changing Java code. |
-| `npm test` | Runs the backend, Electron, React and inspector tests. |
+| `npm test` | Runs the backend, Electron, React, MCP server and inspector tests. |
+| `npm run mcp` | Runs the MCP server, as Claude would. Reqo must be open, with AI assistants allowed in Settings. |
 | `npm run build:inspector` | Builds the Android library and puts it in your local Maven repository, to try changes before a release. |
 | `npm run inspector:sample -- "<pairing code>"` | Runs a sample app, to try the inspector without a phone. |
 | `npm run test:e2e` | Builds everything, then drives the real app. Windows open while it runs. |
@@ -52,6 +56,32 @@ below the selected one and is connected to it. Select a step to change its setti
 - Drag from a dot under a step to the dot on top of another to connect them. Loops are refused.
 - Delete removes what is selected. Ctrl+Z and Ctrl+Y undo and redo.
 - Everything is saved as you go. Steps that still need something are marked.
+- **Run** (Ctrl+Enter) saves, then runs the steps in order with the environment chosen beside it. Each step's outcome
+  shows on the canvas, and the panel below lists what every step sent, received, checked and set. A failed step ends the
+  run, and Stop ends it at once.
+
+## History
+
+**History** keeps every request sent from the API client with its response, the latest 500, and every run of the
+project's workflows, the latest 500. Search and filter them, open a sent request again in the API client, or run a
+workflow again. Credentials are stored encrypted, as in saved requests. Responses are kept as they came, on this computer.
+
+## UI playground
+
+**Playground** shows a React component that you write next to its live preview. It gets JSON as `data`: a sample, your
+own, or a response from History. Start from a table, cards or a detail view. JSX works, and `react` is the only import.
+The preview runs in a sandbox with no access to the app, its data or the network, except pictures from https addresses.
+
+## Using Reqo from Claude
+
+Claude can use Reqo for you: build requests and workflows, send and run them, and read what came back. Open
+**Settings**, turn on **Let AI assistants use Reqo**, and copy the command for Claude Code or the settings for Claude
+Desktop shown there. Secret values and credentials are never shown to Claude. See [the MCP server's README](apps/mcp/README.md).
+
+## Getting around
+
+- **Ctrl+P** goes to any saved request, workflow, project or section by typing part of its name.
+- Reqo opens on the section it was left on. Settings lists every keyboard shortcut.
 
 ## Inspecting an Android app
 
@@ -60,7 +90,8 @@ app's calls then appear as they happen, HTTPS included. Paired phones in the sam
 connect by a click, and USB works too. Testers need only the app's debug APK: nothing secret goes into the app.
 
 - Filter by text, by outcome (2xx to 5xx, failed) and by app. Up and down move through the calls.
-- **Pause** freezes the list while capture goes on, to read without it moving.
+- Show the calls as a list, or as a tree by host and endpoint, where ids in paths are grouped as `{id}`.
+- **Pause** freezes the list while capture goes on, to read without it moving. **Clear** (Ctrl+K) empties it.
 - **Open as request** puts a call into the API client to edit or send it, and **Save request** keeps it in a collection.
 - Copy a call's URL, response body or cURL command, and export the calls shown as a HAR file, with or without credentials.
 
@@ -102,6 +133,8 @@ Set `REQO_USER_DATA_DIR` to use another folder during development.
 | `apps/desktop/electron` | Main process, backend process manager and preload |
 | `apps/desktop/renderer` | React interface |
 | `apps/desktop/e2e` | End-to-end tests |
+| `apps/desktop/build` | The logo and app icons |
+| `apps/mcp` | MCP server, for Claude and other AI assistants |
 | `packages` | Reserved for shared code, pending |
 | `scripts` | Build and run helpers |
 

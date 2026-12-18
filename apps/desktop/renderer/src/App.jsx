@@ -3,8 +3,10 @@ import { useBackendStatus } from '@/features/backend/useBackendStatus';
 import { ClientPage } from '@/features/client/ClientPage';
 import { createRequestStore } from '@/features/client/requestStore';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
+import { HistoryPage } from '@/features/history/HistoryPage';
 import { InspectorPage } from '@/features/inspector/InspectorPage';
 import { PendingPage } from '@/features/pending/PendingPage';
+import { QuickOpen } from '@/features/quickOpen/QuickOpen';
 import { useProjects } from '@/features/projects/useProjects';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { useTheme } from '@/features/settings/useTheme';
@@ -15,9 +17,14 @@ import { sections } from '@/layouts/sections';
 
 // Loaded on the first visit, because the canvas is large and not everyone needs it.
 const WorkflowsPage = lazy(() => import('@/features/workflows/WorkflowsPage'));
+const PlaygroundPage = lazy(() => import('@/features/playground/PlaygroundPage').then((module) => ({ default: module.PlaygroundPage })));
 
 export function App() {
-  const [activeId, setActiveId] = useState(sections[0].id);
+  // Reqo opens where it was left.
+  const [storedSection, setActiveId] = useStoredState('reqo.section');
+  const activeId = sections.some(({ id }) => id === storedSection) ? storedSection : sections[0].id;
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [workflowWanted, setWorkflowWanted] = useState(null); // { id }, a workflow to open from elsewhere
   const [workflowsOpened, setWorkflowsOpened] = useState(false);
   if (activeId === 'workflows' && !workflowsOpened) setWorkflowsOpened(true);
   const [store] = useState(createRequestStore);
@@ -29,8 +36,27 @@ export function App() {
   const project = projects?.find(({ id }) => id === projectId) ?? projects?.[0] ?? null;
 
   useShortcuts(
-    useMemo(() => Object.fromEntries(sections.map(({ id }, index) => [index + 1, () => setActiveId(id)])), []),
+    useMemo(
+      () => ({
+        ...Object.fromEntries(sections.map(({ id }, index) => [index + 1, () => setActiveId(id)])),
+        p: () => setQuickOpen(true),
+      }),
+      [setActiveId],
+    ),
   );
+
+  /** Goes where the quick-open palette says. */
+  const go = ({ kind, id }) => {
+    if (kind === 'section') setActiveId(id);
+    else if (kind === 'project') setProjectId(id);
+    else if (kind === 'request') {
+      setActiveId('client');
+      store.open(id, project.id).catch(() => {}); // The client shows why it could not.
+    } else if (kind === 'workflow') {
+      setActiveId('workflows');
+      setWorkflowWanted({ id });
+    }
+  };
 
   const openProject = ({ id }) => {
     setProjectId(id);
@@ -73,8 +99,12 @@ export function App() {
             projectState={projectState}
             project={project}
             onSelectProject={setProjectId}
+            workflowWanted={workflowWanted}
           />
         </Suspense>
+      )}
+      {quickOpen && (
+        <QuickOpen projects={projectState.projects} project={project} onChoose={go} onClose={() => setQuickOpen(false)} />
       )}
       {activeId === 'dashboard' && (
         <DashboardPage backendStatus={backendStatus} projectState={projectState} onOpenProject={openProject} />
@@ -87,6 +117,12 @@ export function App() {
           projectId={project?.id ?? null}
           onSaved={() => setWorkspaceVersion((version) => version + 1)}
         />
+      )}
+      {activeId === 'history' && <HistoryPage backendStatus={backendStatus} project={project} onOpenRequest={openRequest} />}
+      {activeId === 'playground' && (
+        <Suspense fallback={null}>
+          <PlaygroundPage backendStatus={backendStatus} />
+        </Suspense>
       )}
       {activeId === 'settings' && <SettingsPage theme={theme} onThemeChange={setTheme} />}
       {section.pending && <PendingPage section={section} />}

@@ -1,4 +1,4 @@
-import { ChevronDown, Circle, Copy, Download, Link2, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
+import { ChevronDown, Circle, Copy, Download, FolderTree, Link2, List, Pause, Play, Save, Square, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { Button } from '@/components/ui/button';
@@ -9,10 +9,12 @@ import { VirtualList } from '@/components/VirtualList';
 import { BackendNotice } from '@/features/backend/BackendNotice';
 import { METHOD_COLORS, SHORT_METHODS } from '@/features/requests/definition';
 import { formatSize, ResponsePanel, statusColor } from '@/features/requests/ResponsePanel';
+import { useShortcuts } from '@/hooks/useShortcuts';
 import { useStoredState } from '@/hooks/useStoredState';
 import { generateCurl, SHELLS } from '@/lib/curl-generate';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api';
+import { CallTree } from './CallTree';
 import { capturedRequest } from './capturedRequest';
 import { ConnectPanel } from './ConnectPanel';
 import { toHar } from './har';
@@ -46,6 +48,8 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
   const [notice, setNotice] = useState(null);
   const [savingAs, setSavingAs] = useState(null); // 'collection' or 'workflow' while asking
   const split = useDefaultLayout({ id: 'reqo.inspector', storage: localStorage });
+  const [storedView, setView] = useStoredState('reqo.inspector-view');
+  const view = storedView === 'tree' ? 'tree' : 'list';
   const list = useRef(null);
   const running = state?.running ?? false;
   const wifi = running ? state.wifi : storedWifi === 'on';
@@ -109,8 +113,13 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
   const clearAll = () => {
     setPausedAt(null);
     setSelectedId(null);
+    setNotice(null);
     clear();
   };
+  useShortcuts(useMemo(() => (calls?.length > 0 ? { k: clearAll } : {}), [calls?.length > 0])); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const failed = shown.filter(({ status }) => status === null || status >= 400).length;
+  const averageMs = shown.length === 0 ? 0 : Math.round(shown.reduce((sum, { durationMs }) => sum + (durationMs ?? 0), 0) / shown.length);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col pt-2 pr-2">
@@ -146,18 +155,19 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
               />
               <Button
                 variant="ghost"
-                size="icon"
                 aria-pressed={pausedAt !== null}
                 title={pausedAt === null ? 'Pause the list. Capture goes on.' : 'Show new calls again'}
                 aria-label={pausedAt === null ? 'Pause the list' : 'Resume the list'}
                 onClick={() => setPausedAt(pausedAt === null ? (calls.at(-1)?.id ?? 0) : null)}
               >
                 {pausedAt === null ? <Pause /> : <Play />}
+                <span className="max-xl:sr-only">{pausedAt === null ? 'Pause' : 'Resume'}</span>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" title="Export the calls shown" aria-label="Export" disabled={shown.length === 0}>
+                  <Button variant="ghost" title="Export the calls shown" aria-label="Export" disabled={shown.length === 0}>
                     <Download />
+                    <span className="max-xl:sr-only">Export</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -167,8 +177,9 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
               </DropdownMenu>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" title="Save the calls shown in a project" aria-label="Save the calls" disabled={shown.length === 0}>
+                  <Button variant="ghost" title="Save the calls shown in a project" aria-label="Save the calls" disabled={shown.length === 0}>
                     <Save />
+                    <span className="max-xl:sr-only">Save</span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -177,12 +188,15 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
                 </DropdownMenuContent>
               </DropdownMenu>
               {running && (
-                <Button variant="ghost" size="icon" title="Connect an app" aria-label="Connect an app" onClick={() => setConnecting(true)}>
+                <Button variant="ghost" title="Connect an app" aria-label="Connect an app" onClick={() => setConnecting(true)}>
                   <Link2 />
+                  <span className="max-xl:sr-only">Connect</span>
                 </Button>
               )}
-              <Button variant="ghost" size="icon" title="Clear the list" aria-label="Clear the list" onClick={clearAll}>
+              <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+              <Button variant="outline" title="Clear the list (Ctrl+K). Capture goes on." aria-label="Clear the list" onClick={clearAll}>
                 <Trash2 />
+                Clear
               </Button>
             </>
           )}
@@ -212,8 +226,9 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
                     </FilterChip>
                   ) : null,
                 )}
+                <span className="flex-1" />
                 {apps.length > 1 && (
-                  <Select aria-label="App" className="ml-auto h-7 w-36" value={app} onChange={(event) => setApp(event.target.value)}>
+                  <Select aria-label="App" className="h-7 w-36" value={app} onChange={(event) => setApp(event.target.value)}>
                     <option value="">Every app</option>
                     {apps.map((name) => (
                       <option key={name} value={name}>
@@ -222,6 +237,24 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
                     ))}
                   </Select>
                 )}
+                <div role="group" aria-label="Show the calls" className="flex items-center rounded-md border p-0.5">
+                  {[
+                    ['list', 'As a list', List],
+                    ['tree', 'By endpoint', FolderTree],
+                  ].map(([id, title, Icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      title={title}
+                      aria-label={title}
+                      aria-pressed={view === id}
+                      onClick={() => setView(id)}
+                      className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+                    >
+                      <Icon className="size-3.5" />
+                    </button>
+                  ))}
+                </div>
               </div>
               {pausedAt !== null && (
                 <button
@@ -234,7 +267,10 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
                 </button>
               )}
               {shown.length === 0 && <p className="p-4 text-muted-foreground">No call matches the filter.</p>}
-              <div ref={list} className="flex min-h-0 flex-1 flex-col" onKeyDown={onListKey}>
+              <div ref={list} className="flex min-h-0 flex-1 flex-col" onKeyDown={view === 'list' ? onListKey : undefined}>
+                {view === 'tree' ? (
+                  <CallTree calls={shown} selectedId={selectedId} onSelect={setSelectedId} />
+                ) : (
                 <VirtualList
                   label="Calls"
                   count={shown.length}
@@ -247,7 +283,17 @@ export function InspectorPage({ backendStatus, onOpenRequest, projects = [], pro
                     <CallRow call={shown[index]} active={shown[index].id === selectedId} onSelect={() => setSelectedId(shown[index].id)} />
                   )}
                 </VirtualList>
+                )}
               </div>
+              {shown.length > 0 && (
+                <p aria-label="Totals" className="flex shrink-0 gap-3 border-t px-3 py-1.5 text-xs text-muted-foreground tabular-nums">
+                  <span>
+                    {shown.length.toLocaleString()} call{shown.length === 1 ? '' : 's'}
+                  </span>
+                  {failed > 0 && <span className="text-destructive">{failed.toLocaleString()} failed or 4xx/5xx</span>}
+                  <span className="ml-auto">{averageMs} ms on average</span>
+                </p>
+              )}
             </Panel>
             <Separator
               aria-label="Resize the list"

@@ -15,13 +15,25 @@ const DEFAULT_DEFINITION = {
 export const SHOP = { id: 'shop', name: 'Shop', description: '', createdAt: '2026-01-02T03:04:05Z' };
 
 /** Installs a preload bridge that keeps its data in memory. Collections are not told apart by project. */
-export function installWorkspaceBridge({ projects = [], collections = [], requests = [], environments = [], workflows = [], captured = [] } = {}) {
+export function installWorkspaceBridge({
+  projects = [],
+  collections = [],
+  requests = [],
+  environments = [],
+  workflows = [],
+  captured = [],
+  history = [],
+  runs = [],
+} = {}) {
   const state = {
     projects,
     collections,
     environments,
     workflows,
     captured,
+    history, // sent requests in full, newest first
+    runs, // runs in full, newest first; `finishRun` decides how a started one ends
+    finishRun: null,
     capture: {},
     requests: requests.map((request) => ({
       ...request,
@@ -100,6 +112,56 @@ export function installWorkspaceBridge({ projects = [], collections = [], reques
       update: vi.fn(async (id, input) => replace('workflows', id, input)),
       delete: vi.fn(async (id) => without('workflows', id)),
     },
+    history: {
+      list: vi.fn(async () => ok(state.history.map(({ definition, result, ...summary }) => summary))),
+      get: vi.fn(async (id) => ok(state.history.find((entry) => entry.id === id))),
+      delete: vi.fn(async (id) => without('history', id)),
+      clear: vi.fn(async () => {
+        state.history = [];
+        return ok(null);
+      }),
+    },
+    runs: {
+      start: vi.fn(async (workflowId, environmentId) => {
+        const workflow = state.workflows.find(({ id }) => id === workflowId);
+        const run = {
+          id: newId(),
+          workflowId,
+          projectId: 'shop',
+          workflowName: workflow?.name ?? 'Workflow',
+          environmentId: environmentId ?? null,
+          status: 'RUNNING',
+          message: null,
+          steps: [],
+          variables: {},
+          startedAt: '2026-12-18T10:00:00Z',
+          finishedAt: null,
+        };
+        state.runs = [run, ...state.runs];
+        return ok(run);
+      }),
+      list: vi.fn(async () =>
+        ok(
+          state.runs.map(({ steps, variables, projectId, ...run }) => ({
+            ...run,
+            stepsTotal: steps.length,
+            stepsPassed: steps.filter(({ status }) => status === 'PASSED').length,
+            stepsFailed: steps.filter(({ status }) => status === 'FAILED').length,
+          })),
+        ),
+      ),
+      get: vi.fn(async (id) => {
+        const run = state.runs.find((candidate) => candidate.id === id);
+        if (run?.status === 'RUNNING' && state.finishRun) return replace('runs', id, state.finishRun(run));
+        return ok(run);
+      }),
+      cancel: vi.fn(async (id) => replace('runs', id, { status: 'CANCELLED', message: 'Stopped.' })),
+      delete: vi.fn(async (id) => without('runs', id)),
+      clear: vi.fn(async () => {
+        state.runs = state.runs.filter(({ status }) => status === 'RUNNING');
+        return ok(null);
+      }),
+    },
     capture: {
       // `state.captured` holds calls in full, as the backend gives them.
       state: vi.fn(async (after) => {
@@ -141,7 +203,24 @@ export function installWorkspaceBridge({ projects = [], collections = [], reques
         return ok(null);
       }),
     },
+    agent: {
+      state: vi.fn(async () => ({ ...state.agent })),
+      setEnabled: vi.fn(async (enabled) => {
+        state.agent.enabled = enabled;
+        return { ...state.agent };
+      }),
+    },
+    workspace: {
+      onChange: (callback) => {
+        state.workspaceListeners.add(callback);
+        return () => state.workspaceListeners.delete(callback);
+      },
+    },
   };
+  state.agent = { enabled: false, serverPath: 'C:\\Reqo\\mcp\\server.mjs', connectionFile: 'agent.json' };
+  state.workspaceListeners = new Set();
+  /** As an assistant would: the page hears that something changed. */
+  state.changedByAssistant = (operation) => state.workspaceListeners.forEach((listener) => listener(operation));
   window.reqo = bridge;
   return bridge;
 }

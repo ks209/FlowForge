@@ -45,6 +45,29 @@ describe('IPC', () => {
     }
   });
 
+  it('sends requests with only where they came from, by id', async () => {
+    const { handlers, backend } = register();
+    const projectId = '00000000-0000-0000-0000-000000000001';
+    await handlers['requests:send'](trusted, null, { method: 'GET' }, { projectId, requestId: null, name: 7, extra: 1 });
+    expect(backend.request).toHaveBeenCalledWith(
+      'POST',
+      '/api/requests/send',
+      { environmentId: null, definition: { method: 'GET' }, projectId, requestId: null, name: '' },
+      { timeoutMs: 40_000 },
+    );
+    expect(() => handlers['requests:send'](trusted, null, {}, { projectId: '../x' })).toThrow('Invalid id');
+  });
+
+  it('starts and follows workflow runs by id', async () => {
+    const { handlers, backend } = register();
+    const workflowId = '00000000-0000-0000-0000-000000000002';
+    await handlers['runs:start'](trusted, workflowId, undefined);
+    expect(backend.request).toHaveBeenCalledWith('POST', `/api/workflows/${workflowId}/runs`, { environmentId: null });
+    for (const channel of ['runs:get', 'runs:cancel', 'runs:delete', 'history:get', 'history:delete']) {
+      expect(() => handlers[channel](trusted, 'a/../b')).toThrow('Invalid id');
+    }
+  });
+
   it('accepts only known themes', () => {
     const { handlers, nativeTheme } = register();
     handlers['appearance:set-theme'](trusted, 'light');
@@ -86,6 +109,15 @@ describe('renderer protocol', () => {
     const response = await handler({ url: `${ORIGIN}/` });
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+  });
+
+  it('serves the preview in a sandbox, where scripts may run but reach nothing', async () => {
+    await writeFile(path.join(base, 'dist', 'preview.html'), '<p>preview</p>');
+    const policy = (await handler({ url: `${ORIGIN}/preview.html` })).headers.get('Content-Security-Policy');
+    expect(policy).toContain('sandbox allow-scripts');
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).not.toContain('connect-src');
+    expect((await handler({ url: `${ORIGIN}/` })).headers.get('Content-Security-Policy')).not.toContain('sandbox');
   });
 
   it.each(['/..%2Fsecret.txt', '/..%5Csecret.txt', '/missing.js'])('does not serve %s', async (file) => {

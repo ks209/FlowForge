@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -50,13 +51,19 @@ class CaptureListener extends WebSocketServer {
     private final Pairing pairing;
     private final String fingerprint;
     private final CaptureStore store;
+    private final Map<String, String> refused;
     private final ObjectReader json;
     private final CompletableFuture<Void> started = new CompletableFuture<>();
 
-    CaptureListener(InetSocketAddress address, Pairing pairing, CaptureStore store, JsonMapper json)
-            throws GeneralSecurityException {
+    /**
+     * @param refused the apps that a person disconnected, which would otherwise connect again by themselves: their id, and
+     *                their name with their address, each with that address. It outlives this listener.
+     */
+    CaptureListener(InetSocketAddress address, Pairing pairing, CaptureStore store, JsonMapper json,
+            Map<String, String> refused) throws GeneralSecurityException {
         super(address, 1, List.<Draft>of(new Draft_6455(List.of(), MAX_MESSAGE_BYTES)));
         this.pairing = pairing;
+        this.refused = refused;
         this.fingerprint = pairing.fingerprint();
         this.store = store;
         // A number that an app leaves out counts as 0.
@@ -94,12 +101,21 @@ class CaptureListener extends WebSocketServer {
                 .toList();
     }
 
+    /** Closes an app's connection, and refuses it from then on, until it is asked to connect again. */
     void disconnect(String id) {
         for (WebSocket connection : getConnections()) {
             if (connection.getAttachment() instanceof App app && app.id().equals(id)) {
+                String host = host(connection);
+                refused.put(app.id(), host);
+                refused.put(app.name() + "@" + host, host);
                 connection.close(CloseFrame.NORMAL);
             }
         }
+    }
+
+    private static String host(WebSocket connection) {
+        InetSocketAddress remote = connection.getRemoteSocketAddress();
+        return remote == null ? "" : remote.getAddress().getHostAddress();
     }
 
     @Override
@@ -137,14 +153,29 @@ class CaptureListener extends WebSocketServer {
         Matcher matcher = INTRODUCTION.matcher(message);
         byte[] expected = pairing.prove("app:" + fingerprint).getBytes(StandardCharsets.US_ASCII);
         if (matcher.matches() && MessageDigest.isEqual(expected, matcher.group(1).getBytes(StandardCharsets.US_ASCII))) {
+            // An app restarts with another id, but under the same name at the same address.
+            if (refused.containsKey(matcher.group(2)) || refused.containsKey(matcher.group(3) + "@" + host(connection))) {
+                log.info("Turned away {} from {}, which was disconnected", matcher.group(3), host(connection));
+                connection.close(CloseFrame.NORMAL, "Disconnected in Reqo");
+                return;
+            }
             connection.setAttachment(new App(matcher.group(2), matcher.group(3)));
+            log.info("Connected {} from {}", matcher.group(3), host(connection));
         } else {
+            log.warn("Refused an app from {}, which did not prove that it is paired with this computer", host(connection));
             connection.close(CloseFrame.POLICY_VALIDATION, "Not paired");
         }
     }
 
     @Override
-    public void onClose(WebSocket connection, int code, String reason, boolean remote) {}
+    public void onClose(WebSocket connection, int code, String reason, boolean remote) {
+        if (connection.getAttachment() instanceof App app) {
+            log.info("Disconnected {} from {}, closed by {} ({})", app.name(), host(connection), remote ? "the app" : "Reqo", code);
+        } else {
+            // Before the app has proved that it is paired, such as when it gives up because this computer did not prove it.
+            log.info("An app from {} left before it was connected ({}{})", host(connection), code, reason.isEmpty() ? "" : ", " + reason);
+        }
+    }
 
     @Override
     public void onError(WebSocket connection, Exception e) {
@@ -152,6 +183,9 @@ class CaptureListener extends WebSocketServer {
             return;
         }
         log.debug("Capture connection failed", e);
+        if (connection != null) {
+            log.info("The connection with {} failed: {}", host(connection), e.toString());
+        }
     }
 
     @Override

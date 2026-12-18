@@ -12,6 +12,8 @@ import 'monaco-editor/features/linesOperations/register.js';
 import 'monaco-editor/features/multicursor/register.js';
 import 'monaco-editor/features/wordOperations/register.js';
 import 'monaco-editor/languages/definitions/html/register.js';
+// Colours the playground's components. It understands JSX well enough to read.
+import 'monaco-editor/languages/definitions/javascript/register.js';
 import 'monaco-editor/languages/definitions/xml/register.js';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };

@@ -1,4 +1,5 @@
 import { Page } from '@/layouts/AppShell';
+import { AgentSettings } from './AgentSettings';
 
 const THEMES = [
   ['system', 'Same as Windows'],
@@ -13,15 +14,18 @@ const SHORTCUTS = [
   ['Send', 'Ctrl+Enter'],
   ['Save', 'Ctrl+S'],
   ['Go to the URL', 'Ctrl+L'],
+  ['Go to a request, workflow or section', 'Ctrl+P'],
   ['Switch section', 'Ctrl+1 to 8'],
   ['Add a workflow step', '1 to 7'],
   ['Undo and redo in a workflow', 'Ctrl+Z, Ctrl+Y'],
+  ['Run a workflow', 'Ctrl+Enter'],
+  ['Clear the captured calls', 'Ctrl+K'],
 ];
 
 export function SettingsPage({ theme, onThemeChange }) {
   return (
     <Page title="Settings">
-      <div className="max-w-md space-y-8 p-6">
+      <div className="max-w-xl space-y-8 overflow-y-auto p-6">
         <fieldset>
           <legend className="mb-2 font-medium">Theme</legend>
           <div className="space-y-2">
@@ -39,6 +43,7 @@ export function SettingsPage({ theme, onThemeChange }) {
             ))}
           </div>
         </fieldset>
+        <AgentSettings />
         <section>
           <h2 className="mb-2 font-medium">Keyboard shortcuts</h2>
           <dl className="space-y-1.5">

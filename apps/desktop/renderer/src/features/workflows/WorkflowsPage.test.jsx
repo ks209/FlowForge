@@ -38,6 +38,82 @@ describe('Workflows page', () => {
   const settings = () => within(screen.getByRole('complementary', { name: 'Step settings' }));
   const saved = (bridge) => bridge.state.workflows[0];
 
+  const RESPONSE = {
+    status: 200,
+    reason: 'OK',
+    headers: [],
+    contentType: 'application/json',
+    body: '{"token":"abc"}',
+    truncated: false,
+    sizeBytes: 15,
+    durationMs: 12,
+  };
+  const finishedRun = () => ({
+    status: 'FAILED',
+    message: '“Check” failed: 1 check failed.',
+    finishedAt: '2026-12-18T10:00:01Z',
+    variables: { token: 'abc' },
+    steps: [
+      { nodeId: 'a', name: '', type: 'HTTP_REQUEST', status: 'PASSED', message: '200 OK · 12 ms', durationMs: 12, request: { method: 'POST', url: 'https://api.test/login' }, response: RESPONSE },
+      {
+        nodeId: 'b',
+        name: '',
+        type: 'ASSERTION',
+        status: 'FAILED',
+        message: '1 check failed.',
+        durationMs: 1,
+        checks: [{ description: 'Status equals 201', passed: false, actual: '200' }],
+      },
+    ],
+  });
+
+  it('runs a workflow with an environment, and shows what each step did', async () => {
+    const bridge = await start({ ...DATA, environments: [{ id: 'local', name: 'Local', variables: [] }] });
+    bridge.state.finishRun = finishedRun;
+    await openFlow();
+    const editor = await screen.findByRole('region', { name: 'Workflow' });
+    await user.selectOptions(await within(editor).findByLabelText('Environment'), 'local');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    const run = await screen.findByRole('region', { name: 'Run' });
+    expect(await within(run).findByText('“Check” failed: 1 check failed.')).toBeInTheDocument();
+    expect(bridge.runs.start).toHaveBeenCalledWith('flow', 'local');
+    // The step that failed is shown first.
+    expect(within(run).getByRole('table', { name: 'Checks' })).toHaveTextContent('Status equals 201');
+    expect(within(run).getByRole('table', { name: 'Checks' })).toHaveTextContent('200');
+
+    await user.click(within(run).getByRole('button', { name: /Request.*200 OK/ }));
+    expect(within(run).getByTestId('response-status')).toHaveTextContent('200 OK');
+    await user.click(within(run).getByRole('button', { name: /Variables/ }));
+    expect(within(run).getByRole('table', { name: 'Variables at the end of the run' })).toHaveTextContent('tokenabc');
+
+    await user.click(within(run).getByRole('button', { name: 'Close the run' }));
+    expect(screen.queryByRole('region', { name: 'Run' })).not.toBeInTheDocument();
+  });
+
+  it('runs with Ctrl+Enter, stops a run, and waits for problems to be fixed', async () => {
+    const bridge = await start({
+      ...DATA,
+      workflows: [{ ...DATA.workflows[0], problems: [{ nodeId: 'a', message: 'Choose a request.' }] }],
+    });
+    await openFlow();
+    expect(await screen.findByRole('button', { name: 'Run' })).toBeDisabled();
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(bridge.runs.start).not.toHaveBeenCalled();
+
+    bridge.state.workflows[0].problems = [];
+    bridge.workflows.update.mockImplementation(async (id, input) => ({ ok: true, data: { ...bridge.state.workflows[0], ...input, problems: [] } }));
+    await user.type(screen.getByLabelText('Workflow name'), '!'); // saving gives the problems again
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled(), { timeout: 3000 });
+    await user.click(document.body);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(await screen.findByRole('region', { name: 'Run' })).toBeInTheDocument();
+    expect(bridge.workflows.update).toHaveBeenCalled(); // saved before running
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    expect(bridge.runs.cancel).toHaveBeenCalledWith(bridge.state.runs[0].id);
+    expect(await within(screen.getByRole('region', { name: 'Run' })).findByText('Stopped')).toBeInTheDocument();
+  });
+
   it('creates a workflow and adds connected steps', async () => {
     const bridge = await start({ ...DATA, workflows: [] });
     await user.click(await screen.findByRole('button', { name: 'Create a workflow' }));

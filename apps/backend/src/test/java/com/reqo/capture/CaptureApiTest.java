@@ -175,6 +175,25 @@ class CaptureApiTest extends ApiTest {
     }
 
     @Test
+    void keepsADisconnectedAppAwayUntilItIsAskedAgain() throws Exception {
+        turn(true, true);
+        String token = tokenOf(pairingCode());
+        connect(token);
+        waitForPhones(1);
+
+        call(DELETE, "/api/capture/phones/" + PHONE).andExpect(status().isNoContent());
+        waitForPhones(0);
+        // A paired app connects again by itself, which Reqo turns down now.
+        connect(token);
+        Thread.sleep(500);
+        waitForPhones(0);
+
+        call(POST, "/api/capture/phones", "{\"address\":\"127.0.0.1\"}").andExpect(status().isNoContent());
+        connect(token);
+        waitForPhones(1);
+    }
+
+    @Test
     void refusesAnAppWithoutTheCode() throws Exception {
         turn(true, false);
         WebSocket stranger = connect("0".repeat(32));

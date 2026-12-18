@@ -150,7 +150,7 @@ export function ClientPage({
     load();
   };
 
-  const sendTab = () => ready && store.send(tab.key, environment?.id ?? null);
+  const sendTab = () => ready && store.send(tab.key, environment?.id ?? null, project?.id ?? null);
   useShortcuts(
     active && tab
       ? {

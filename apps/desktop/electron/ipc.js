@@ -9,9 +9,15 @@ const SEND_TIMEOUT_MS = 40_000;
  * @param nativeTheme   Electron's nativeTheme
  * @param allowedOrigin the only origin whose top-level page may call these handlers
  * @param saveFile      asks where to save a file and writes it there: ({ title, defaultName, filters, content }) => saved
+ * @param agent         AI assistants' access: { state(), setEnabled(enabled) }
  */
-function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile }) {
-  for (const [channel, handler] of Object.entries(createHandlers(backend, nativeTheme, saveFile))) {
+function registerIpc({ ipcMain, backend, nativeTheme, allowedOrigin, saveFile, agent }) {
+  const handlers = {
+    ...createHandlers(backend, nativeTheme, saveFile),
+    'agent:state': () => agent.state(),
+    'agent:set-enabled': (enabled) => agent.setEnabled(enabled === true),
+  };
+  for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args) => {
       if (!isTrustedSender(event.senderFrame, allowedOrigin)) {
         throw new Error(`Blocked ${channel} from an untrusted page.`);
@@ -55,13 +61,25 @@ function createHandlers(backend, nativeTheme, saveFile) {
     'requests:update': (requestId, request) =>
       backend.request('PUT', `/api/requests/${id(requestId)}`, requestInput(request)),
     'requests:delete': (requestId) => backend.request('DELETE', `/api/requests/${id(requestId)}`),
-    'requests:send': (environmentId, definition) =>
+    // `from` says where the request came from, for the history: { projectId, requestId, name }.
+    'requests:send': (environmentId, definition, from) =>
       backend.request(
         'POST',
         '/api/requests/send',
-        { environmentId: environmentId == null ? null : id(environmentId), definition },
+        {
+          environmentId: optionalId(environmentId),
+          definition,
+          projectId: optionalId(from?.projectId),
+          requestId: optionalId(from?.requestId),
+          name: text(from?.name),
+        },
         { timeoutMs: SEND_TIMEOUT_MS },
       ),
+
+    'history:list': () => backend.request('GET', '/api/history'),
+    'history:get': (entryId) => backend.request('GET', `/api/history/${id(entryId)}`),
+    'history:delete': (entryId) => backend.request('DELETE', `/api/history/${id(entryId)}`),
+    'history:clear': () => backend.request('DELETE', '/api/history'),
 
     'environments:list': (projectId) => backend.request('GET', inProject(projectId, 'environments')),
     'environments:create': (projectId, environment) =>
@@ -77,6 +95,14 @@ function createHandlers(backend, nativeTheme, saveFile) {
     'workflows:update': (workflowId, workflow) =>
       backend.request('PUT', `/api/workflows/${id(workflowId)}`, workflowInput(workflow)),
     'workflows:delete': (workflowId) => backend.request('DELETE', `/api/workflows/${id(workflowId)}`),
+
+    'runs:start': (workflowId, environmentId) =>
+      backend.request('POST', `/api/workflows/${id(workflowId)}/runs`, { environmentId: optionalId(environmentId) }),
+    'runs:list': (projectId) => backend.request('GET', inProject(projectId, 'runs')),
+    'runs:get': (runId) => backend.request('GET', `/api/runs/${id(runId)}`),
+    'runs:cancel': (runId) => backend.request('POST', `/api/runs/${id(runId)}/cancel`),
+    'runs:delete': (runId) => backend.request('DELETE', `/api/runs/${id(runId)}`),
+    'runs:clear': (projectId) => backend.request('DELETE', inProject(projectId, 'runs')),
 
     'capture:state': (after) => backend.request('GET', `/api/capture?after=${count(after)}`),
     'capture:change': (wanted) =>
@@ -124,6 +150,10 @@ function id(value) {
   return value;
 }
 
+function optionalId(value) {
+  return value == null ? null : id(value);
+}
+
 function phone(value) {
   if (!/^[0-9a-f]{32}$/.test(value)) throw new Error('Invalid phone.');
   return value;
@@ -143,4 +173,4 @@ function text(value) {
   return typeof value === 'string' ? value : '';
 }
 
-module.exports = { registerIpc, isTrustedSender };
+module.exports = { registerIpc, isTrustedSender, createHandlers };

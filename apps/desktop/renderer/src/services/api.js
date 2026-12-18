@@ -29,5 +29,11 @@ export const api = {
   requests: wrap('requests', ['list', 'get', 'create', 'update', 'delete', 'send']),
   environments: wrap('environments', ['list', 'create', 'update', 'delete']),
   workflows: wrap('workflows', ['list', 'get', 'create', 'update', 'delete']),
+  runs: wrap('runs', ['start', 'list', 'get', 'cancel', 'delete', 'clear']),
+  history: wrap('history', ['list', 'get', 'delete', 'clear']),
+  agent: {
+    state: () => window.reqo.agent.state(),
+    setEnabled: (enabled) => window.reqo.agent.setEnabled(enabled),
+  },
   capture: wrap('capture', ['state', 'change', 'resetPairing', 'useCode', 'connectAddress', 'connectPhone', 'disconnectPhone', 'call', 'clear', 'calls', 'export']),
 };

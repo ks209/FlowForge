@@ -17,6 +17,19 @@ contextBridge.exposeInMainWorld('reqo', {
   appearance: {
     setTheme: operation('appearance:set-theme'),
   },
+  // Whether AI assistants such as Claude may use Reqo through its MCP server.
+  agent: {
+    state: operation('agent:state'),
+    setEnabled: operation('agent:set-enabled'),
+  },
+  // Something else changed the projects, such as an assistant, so what is shown should be read again.
+  workspace: {
+    onChange: (callback) => {
+      const listener = (_event, operation) => callback(operation);
+      ipcRenderer.on('workspace:changed', listener);
+      return () => ipcRenderer.removeListener('workspace:changed', listener);
+    },
+  },
   projects: {
     list: operation('projects:list'),
     create: operation('projects:create'),
@@ -35,6 +48,12 @@ contextBridge.exposeInMainWorld('reqo', {
     delete: operation('requests:delete'),
     send: operation('requests:send'),
   },
+  history: {
+    list: operation('history:list'),
+    get: operation('history:get'),
+    delete: operation('history:delete'),
+    clear: operation('history:clear'),
+  },
   environments: {
     list: operation('environments:list'),
     create: operation('environments:create'),
@@ -47,6 +66,14 @@ contextBridge.exposeInMainWorld('reqo', {
     create: operation('workflows:create'),
     update: operation('workflows:update'),
     delete: operation('workflows:delete'),
+  },
+  runs: {
+    start: operation('runs:start'),
+    list: operation('runs:list'),
+    get: operation('runs:get'),
+    cancel: operation('runs:cancel'),
+    delete: operation('runs:delete'),
+    clear: operation('runs:clear'),
   },
   capture: {
     state: operation('capture:state'),

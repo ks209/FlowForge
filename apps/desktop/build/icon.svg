@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Reqo</title>
+  <defs>
+    <linearGradient id="tile" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4f7cff"/>
+      <stop offset="0.55" stop-color="#2b5fe3"/>
+      <stop offset="1" stop-color="#6a3df0"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="256" y1="16" x2="256" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tile)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#shine)"/>
+  <!-- The R: a stem rising from a step, a bowl, and a leg that leaves as a request. -->
+  <g fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M176 352 V152 H270 a72 72 0 0 1 0 144 H176"/>
+    <path d="M262 296 L326 360"/>
+  </g>
+  <path d="M380 414 L300 400 L366 334 Z" fill="#fff" stroke="#fff" stroke-width="22" stroke-linejoin="round"/>
+  <circle cx="176" cy="380" r="34" fill="#fff"/>
+  <circle cx="176" cy="380" r="14" fill="#2b5fe3"/>
+</svg>

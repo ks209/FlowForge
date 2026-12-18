@@ -189,6 +189,31 @@ describe('Network inspector', () => {
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Calls' })).not.toBeInTheDocument());
   });
 
+  it('groups the calls by host and endpoint, and clears them with Ctrl+K', async () => {
+    const other = { ...call(3), url: 'https://cdn.test/img/logo.png', response: { ...call(3).response, status: 404 } };
+    const post = { ...call(4), method: 'POST', url: 'https://api.test/items' };
+    const bridge = await start({ captured: [call(1), call(2), other, post] });
+    await waitFor(() => expect(calls()).toHaveLength(4), { timeout: 3000 });
+    expect(screen.getByLabelText('Totals')).toHaveTextContent('4 calls1 failed or 4xx/5xx12 ms on average');
+
+    await user.click(screen.getByRole('button', { name: 'By endpoint' }));
+    const tree = screen.getByRole('tree', { name: 'Calls by endpoint' });
+    const hosts = within(tree).getAllByRole('treeitem', { expanded: true }).map((item) => item.firstChild.textContent);
+    expect(hosts).toEqual(['api.test3', 'cdn.test1']); // newest first: the call to api.test came last
+    const endpoint = within(tree).getByRole('button', { name: /GET\s*\/items\/\{id\}/ });
+    expect(endpoint).toHaveTextContent('12 ms2');
+    expect(within(tree).getByRole('button', { name: /\/img\/logo\.png/ })).toHaveTextContent('1 failed');
+
+    await user.click(endpoint);
+    await user.click(within(tree).getByRole('button', { name: /\/items\/1\?a=1/ }));
+    expect(await screen.findByText('https://api.test/items/1?a=1')).toBeInTheDocument();
+    expect(localStorage.getItem('reqo.inspector-view')).toBe('tree');
+
+    await user.keyboard('{Control>}k{/Control}');
+    await waitFor(() => expect(bridge.capture.clear).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('tree')).not.toBeInTheDocument());
+  });
+
   it('starts over when the backend has restarted', async () => {
     const bridge = await start({ captured: [call(7), call(8)] });
     await waitFor(() => expect(calls()).toHaveLength(2));

@@ -58,7 +58,11 @@ describe('API client', () => {
     await user.type(url(), 'x.test{Enter}');
 
     expect(await screen.findByTestId('response-status')).toHaveTextContent('200 OK');
-    expect(bridge.requests.send).toHaveBeenCalledWith(null, expect.objectContaining({ url: 'x.test' }));
+    expect(bridge.requests.send).toHaveBeenCalledWith(null, expect.objectContaining({ url: 'x.test' }), {
+      projectId: null,
+      requestId: null,
+      name: '',
+    });
     expect(screen.getByLabelText('Response body')).toHaveValue('{\n  "id": 12345678901234567890\n}');
     await user.click(screen.getByRole('button', { name: 'Raw' }));
     expect(screen.getByLabelText('Response body')).toHaveValue(RESPONSE.body);

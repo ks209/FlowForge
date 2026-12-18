@@ -27,8 +27,8 @@ therefore stay out of the page, and its content security policy allows no networ
 ## Backend
 
 One Spring Boot application, split into packages by module. `common`, `storage`, `project`,
-`collection`, `request`, `environment`, `workflow` and `capture` exist so far. The `execution`, `mock`, `validation` and `ai`
-modules are pending. Modules call each other's services, never each other's repositories.
+`collection`, `request`, `environment`, `workflow`, `execution`, `history` and `capture` exist so far. The `mock`,
+`validation` and `ai` modules are pending. Modules call each other's services, never each other's repositories.
 
 - Controllers exchange DTO records. Entities and repositories are package-private to their module.
 - Errors are RFC 9457 problem JSON. Our own errors add a `code`, and validation errors add `errors` by field.
@@ -37,7 +37,7 @@ modules are pending. Modules call each other's services, never each other's repo
 ## Database
 
 Flyway owns the schema and Hibernate validates against it. Each milestone adds a migration for the tables it uses,
-so the tables for mocks and executions do not exist yet. Never edit a migration that has shipped.
+so the tables for mocks do not exist yet. Never edit a migration that has shipped.
 
 - WAL mode, foreign keys and a 5 second busy timeout are set on every connection.
 - Transactions take the write lock when they begin. Otherwise, one that reads and then writes can fail at once with
@@ -64,6 +64,50 @@ JSON and contains data only, never code. An edge from a condition carries the br
 Saving accepts an unfinished workflow, because it is saved while being built. Only what can never be valid is refused: loops,
 connections to missing steps and wrong branches. `WorkflowChecker` reports what is missing in each step, and every
 response carries those problems. The execution engine must refuse to run a workflow that has any.
+
+## Running workflows
+
+`execution` runs a workflow in the background and keeps the run. `WorkflowEngine` runs one step at a time, each after the
+steps it is connected to; among those that are ready, the highest on the canvas goes first. A step runs when at least one
+connection into it is taken: its step ran, and after a condition the branch matches. Otherwise it is skipped. The first
+step that fails ends the run.
+
+- Variables set by steps come before those of the chosen environment. Unknown `{{names}}` fail the step.
+- Numbers are compared as numbers, so `12345678901234567890` keeps every digit. Anything else is compared as text.
+- A run that goes on lives in memory, and the page asks for it every 0.4 seconds. It is stored when it ends, with response
+  bodies cut at 256 KB. Runs that were going on when Reqo closed are marked interrupted at the next start.
+- No transaction stays open while a step waits for a server. Stop ends a waiting step at once, and a request when it returns.
+- The latest 500 runs are kept.
+
+## History
+
+`history` keeps each request sent through `POST /api/requests/send`, with its response, after it is sent. Failing to
+keep it never fails the send. Credentials are encrypted as in saved requests, bodies are cut at 1 MB, and the latest 500
+are kept.
+
+## UI playground
+
+The playground runs code that the user typed, so it runs it outside the page: in `preview.html`, an iframe with
+`sandbox="allow-scripts"`, and served with its own content security policy that sandboxes it again. It has no origin of its
+own, so it cannot reach the bridge, the page, storage or the backend. Its policy allows `unsafe-eval`, which only it has,
+and pictures from https addresses, but no other network access. The page and the frame talk only by messages. Sucrase
+compiles JSX inside the frame. As the frame has no origin, the app's scripts carry `Access-Control-Allow-Origin: *` and
+the `app` scheme has CORS turned on.
+
+## AI assistants
+
+`apps/mcp` is an MCP server that an assistant such as Claude starts over stdio. It does not reach the backend: the backend's
+token never leaves Electron. Instead, while the user allows it in Settings, `electron/agent-bridge.js` listens on
+127.0.0.1 with a token of its own, made at each start, and writes both to `agent.json` in the user data folder, readable
+by the user only. The MCP server reads the file at every call.
+
+- The bridge runs the same handlers as the page, which check every id and argument, but only a fixed list of operations.
+  Deleting projects, collections, environments and History, pairing phones and files are not on it.
+- Secrets never reach the assistant: secret variables, request credentials, credential headers, cookies of responses,
+  variables named like credentials and the Inspector's pairing code are masked. A masked value sent back keeps the stored
+  one, and a saved request can be sent by its id, so its credentials are used without leaving Reqo.
+- After a change, the bridge tells the page, which reads projects, collections, workflows and History again. An open
+  workflow is saved first, then shown as the assistant left it.
 
 ## Network inspector
 

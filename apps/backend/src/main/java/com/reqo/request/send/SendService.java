@@ -4,6 +4,7 @@ import com.reqo.common.security.SecretUnreadableException;
 import com.reqo.common.variables.CircularVariableException;
 import com.reqo.common.variables.VariableInterpolator;
 import com.reqo.environment.EnvironmentService;
+import com.reqo.request.RequestDefinition;
 import java.net.http.HttpRequest;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
@@ -21,11 +22,19 @@ public class SendService {
     }
 
     public SendResult send(SendInput input) {
-        Function<String, String> lookup =
-                input.environmentId() == null ? name -> null : environments.variableLookup(input.environmentId());
+        return send(input.definition(), lookup(input.environmentId()));
+    }
+
+    /** The variables of an environment, or none when the id is null. */
+    public Function<String, String> lookup(String environmentId) {
+        return environmentId == null ? name -> null : environments.variableLookup(environmentId);
+    }
+
+    /** Sends a request with the given variables, as a workflow does with its own. */
+    public SendResult send(RequestDefinition definition, Function<String, String> lookup) {
         HttpRequest request;
         try {
-            request = assemble(input, lookup);
+            request = assemble(definition, lookup);
         } catch (SendException e) {
             return SendResult.failure(null, e);
         }
@@ -37,9 +46,9 @@ public class SendService {
         }
     }
 
-    private static HttpRequest assemble(SendInput input, Function<String, String> lookup) {
+    private static HttpRequest assemble(RequestDefinition definition, Function<String, String> lookup) {
         try {
-            return new RequestAssembler(new VariableInterpolator(lookup)).assemble(input.definition());
+            return new RequestAssembler(new VariableInterpolator(lookup)).assemble(definition);
         } catch (CircularVariableException e) {
             throw new SendException("CIRCULAR_VARIABLE", e.getMessage());
         } catch (SecretUnreadableException e) {

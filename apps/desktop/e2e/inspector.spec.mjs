@@ -46,6 +46,10 @@ test('shows the HTTPS calls of an app live, and opens one as a request', async (
     await page.getByRole('button', { name: 'Open 0' }).click();
     await expect(page.getByRole('tree', { name: 'Response body' }).getByText('"tea"')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('inspector-tree.png') });
+    await page.getByRole('button', { name: 'By endpoint' }).click();
+    await expect(page.getByRole('tree', { name: 'Calls by endpoint' })).toContainText('/v1/orders');
+    await page.screenshot({ path: testInfo.outputPath('inspector-endpoints.png') });
+    await page.getByRole('button', { name: 'As a list' }).click();
     await page.getByRole('button', { name: 'Formatted' }).click();
 
     await page.getByRole('tab', { name: 'Request' }).click();
