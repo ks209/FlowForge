@@ -26,7 +26,7 @@ public final class Reqo {
      * @param enabled whether to capture, normally {@code BuildConfig.DEBUG}. When false, it does nothing at all.
      */
     public static Interceptor interceptor(String appName, boolean enabled) {
-        return enabled ? capturing(PAIRED, appName, Computers.onThisPhone()) : PassThrough.INSTANCE;
+        return enabled ? new CaptureInterceptor(paired(appName)) : PassThrough.INSTANCE;
     }
 
     /**
@@ -52,10 +52,15 @@ public final class Reqo {
             System.err.println("Reqo: the pairing code is not valid, so calls are not captured.");
             return PassThrough.INSTANCE;
         }
-        return capturing(code.text, appName, Computers.of(code));
+        return new CaptureInterceptor(connection(code.text, appName, Computers.of(code)));
     }
 
-    private static Interceptor capturing(String key, String appName, Computers computers) {
+    /** The connection to the computers this phone was paired with, which every client of the app shares. */
+    static Connection paired(String appName) {
+        return connection(PAIRED, appName, Computers.onThisPhone());
+    }
+
+    private static Connection connection(String key, String appName, Computers computers) {
         synchronized (CONNECTIONS) {
             Connection connection = CONNECTIONS.get(key);
             if (connection == null) {
@@ -63,7 +68,7 @@ public final class Reqo {
                 CONNECTIONS.put(key, connection);
                 connection.open();
             }
-            return new CaptureInterceptor(connection);
+            return connection;
         }
     }
 

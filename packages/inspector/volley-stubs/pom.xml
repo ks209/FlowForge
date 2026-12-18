@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.reqo</groupId>
+    <artifactId>inspector</artifactId>
+    <version>0.4.0</version>
+  </parent>
+
+  <!--
+    The part of Volley's API that the library uses, with the same signatures as Volley 1.1 and 1.2, to compile against.
+    Volley comes only as an Android library, which Maven cannot compile against. Never shipped: apps bring Volley.
+  -->
+  <artifactId>inspector-volley-stubs</artifactId>
+  <name>Volley's API, to compile against</name>
+</project>

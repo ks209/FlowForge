@@ -64,7 +64,8 @@ connect by a click, and USB works too. Testers need only the app's debug APK: no
 - **Open as request** puts a call into the API client to edit or send it, and **Save request** keeps it in a collection.
 - Copy a call's URL, response body or cURL command, and export the calls shown as a HAR file, with or without credentials.
 
-Apps add the library with one dependency from JitPack, `com.github.ks209:Reqo`, for every build type.
+Apps add the library with one dependency from JitPack, `com.github.ks209:Reqo`, for every build type. It works with
+OkHttp, Retrofit and Volley.
 Captured calls are kept in memory only, the latest 1,000. See [the library's README](packages/inspector/README.md).
 
 ## Limits of the API client

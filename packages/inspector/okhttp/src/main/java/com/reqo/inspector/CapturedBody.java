@@ -37,6 +37,14 @@ final class CapturedBody {
         size += byteCount;
     }
 
+    synchronized void add(byte[] source, int offset, int byteCount) {
+        long room = Math.min(byteCount, MAX_BYTES - copy.size());
+        if (room > 0) {
+            copy.write(source, offset, (int) room);
+        }
+        size += byteCount;
+    }
+
     /** Starts again, because OkHttp repeats the request. */
     synchronized void reset() {
         copy.clear();

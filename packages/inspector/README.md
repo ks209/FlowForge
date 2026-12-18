@@ -1,12 +1,14 @@
 # Reqo Inspector
 
 Shows the HTTP and HTTPS calls of your own Android app in Reqo. It is an OkHttp interceptor, so it also covers
-Retrofit, and it sees plain data even when the app pins certificates. Android 5 and newer, OkHttp 4 and 5.
+Retrofit, and a Volley stack, and it sees plain data even when the app pins certificates. Android 5 and newer, OkHttp 4
+and 5, Volley 1.1 and newer.
 
 | Folder | What it is |
 |---|---|
 | `okhttp` | The library, an Android library (AAR). One dependency for every build type: it captures only in debug builds |
 | `sample` | A small app for this computer, to try the inspector without a phone |
+| `volley-stubs` | Volley's API, only to build the library against. Never shipped |
 
 ## Use it in an app
 
@@ -28,7 +30,7 @@ The library is served by [JitPack](https://jitpack.io/#ks209/Reqo), built from t
 
    ```kotlin
    dependencies {
-       implementation("com.github.ks209:Reqo:v0.3.0")
+       implementation("com.github.ks209:Reqo:v0.4.0")
    }
    ```
 
@@ -46,11 +48,28 @@ passes every call on untouched and opens no connection. Android Gradle Plugin 8 
 `buildFeatures { buildConfig = true }`. Without it, leave the argument out: the library then captures only when the app
 is debuggable, which it checks once the app has started, so build the client in `Application.onCreate` or later.
 
+### Apps that use Volley
+
+Give the request queue Reqo's stack. It wraps Volley's own `HurlStack`, so cookies, certificates and timeouts work as
+before:
+
+```kotlin
+Volley.newRequestQueue(context, ReqoVolley.stack("My app", BuildConfig.DEBUG))
+```
+
+An app that builds its own stack passes it in: `ReqoVolley.stack("My app", myStack, BuildConfig.DEBUG)`. Reqo connects
+with OkHttp, so the app needs OkHttp as well, `com.squareup.okhttp3:okhttp`, if it has none yet. Apps that use both
+Volley and OkHttp share one connection, named by the first of them to start.
+
+Not captured: calls with Android's `HttpURLConnection` outside Volley, such as Spring's `RestTemplate`.
+
+### Notes
+
 The library adds a small screen to the app's manifest, for the pairing link. It opens only for that link, and closes
 at once in release builds.
 
 To try a change to the library before it is released, run `npm run build:inspector` in the Reqo folder, add
-`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.3.0@aar")` instead.
+`mavenLocal()` to the repositories, and use `implementation("com.reqo:inspector-okhttp:0.4.0@aar")` instead.
 
 ## Pair a phone
 
@@ -102,12 +121,12 @@ Whoever has the code can see the calls, so keep it out of version control.
   connect again, at most every 10 seconds.
 - It uses only classes that Android 5 has. The build checks that.
 
-Not captured: traffic that does not use OkHttp, such as WebView, and the messages of WebSockets.
+Not captured: traffic that uses neither OkHttp nor Volley, such as WebView, and the messages of WebSockets.
 
 ## Release a new version
 
-1. Change the version in the three `pom.xml` files and in `VERSION` in
+1. Change the version in the four `pom.xml` files and in `VERSION` in
    `apps/desktop/renderer/src/features/inspector/ConnectPanel.jsx`.
-2. Commit, then tag and push: `git tag v0.4.0 && git push origin v0.4.0`.
+2. Commit, then tag and push: `git tag v0.5.0 && git push origin v0.5.0`.
 3. Open `https://jitpack.io/#ks209/Reqo` and press **Get it** beside the tag. JitPack builds it with
    `jitpack.yml`, and the build log is linked there. The first app that asks for the tag also starts the build.

@@ -5,11 +5,12 @@
 
   <groupId>com.reqo</groupId>
   <artifactId>inspector</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <packaging>pom</packaging>
   <name>Reqo Inspector</name>
 
   <modules>
+    <module>volley-stubs</module>
     <module>okhttp</module>
     <module>sample</module>
   </modules>

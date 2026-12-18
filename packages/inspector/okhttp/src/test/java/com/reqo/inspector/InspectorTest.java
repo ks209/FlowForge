@@ -393,6 +393,90 @@ public class InspectorTest {
         assertTrue(kept[0].startsWith(computers.codes().get(0).text + "\n"));
     }
 
+    /** A Volley request, as an app makes one. */
+    private static com.android.volley.Request<String> volleyRequest(int method, String url, String body) {
+        return new com.android.volley.Request<String>(method, url) {
+            @Override
+            public java.util.Map<String, String> getHeaders() {
+                return java.util.Collections.singletonMap("Authorization", "Bearer v");
+            }
+
+            @Override
+            public String getBodyContentType() {
+                return "application/json; charset=utf-8";
+            }
+
+            @Override
+            public byte[] getBody() {
+                return body == null ? null : body.getBytes(StandardCharsets.UTF_8);
+            }
+        };
+    }
+
+    private Connection connection(String code) {
+        Connection connection = new Connection("Volley app", Computers.of(PairingCode.parse(code)));
+        connection.open();
+        return connection;
+    }
+
+    @Test
+    public void capturesVolleyCallsAsVolleyReadsThem() throws Exception {
+        String[] asked = {null};
+        com.android.volley.toolbox.BaseHttpStack server = new com.android.volley.toolbox.BaseHttpStack() {
+            @Override
+            public com.android.volley.toolbox.HttpResponse executeRequest(com.android.volley.Request<?> request,
+                    java.util.Map<String, String> additionalHeaders) {
+                asked[0] = request.getUrl() + " " + additionalHeaders;
+                byte[] answer = "{\"caf\u00e9\":1}".getBytes(StandardCharsets.UTF_8);
+                return new com.android.volley.toolbox.HttpResponse(201, java.util.Arrays.asList(
+                        new com.android.volley.Header("Content-Type", "application/json"),
+                        new com.android.volley.Header("X-Trace", "7")), answer.length,
+                        new java.io.ByteArrayInputStream(answer));
+            }
+        };
+        com.android.volley.toolbox.BaseHttpStack stack = new VolleyCapture(server, connection(code(desktop.getPort())));
+        com.android.volley.toolbox.HttpResponse response = stack.executeRequest(
+                volleyRequest(com.android.volley.Request.Method.POST, "https://api.test/orders?a=1", "{\"item\":\"tea\"}"),
+                java.util.Collections.singletonMap("If-None-Match", "x"));
+        assertEquals("https://api.test/orders?a=1 {If-None-Match=x}", asked[0]);
+        assertEquals(201, response.getStatusCode());
+        assertNull(messages.poll(500, TimeUnit.MILLISECONDS)); // not before Volley has read it
+        try (java.io.InputStream content = response.getContent()) {
+            assertEquals("{\"caf\u00e9\":1}", new String(okio.Okio.buffer(okio.Okio.source(content)).readByteArray(),
+                    StandardCharsets.UTF_8));
+        }
+
+        String message = nextMessage();
+        assertContains(message, "\"method\":\"POST\",\"url\":\"https://api.test/orders?a=1\"");
+        assertContains(message, "{\"name\":\"Authorization\",\"value\":\"Bearer v\"}");
+        assertContains(message, "{\"name\":\"If-None-Match\",\"value\":\"x\"}");
+        assertContains(message, "\"contentType\":\"application/json; charset=utf-8\",\"text\":\"{\\\"item\\\":\\\"tea\\\"}\"");
+        assertContains(message, "\"status\":201");
+        assertContains(message, "{\"name\":\"X-Trace\",\"value\":\"7\"}");
+        assertContains(message, "\"text\":\"{\\\"caf\u00e9\\\":1}\"");
+        assertContains(message, "\"error\":null");
+    }
+
+    @Test
+    public void reportsVolleyFailuresAndPassesThemOn() throws Exception {
+        com.android.volley.toolbox.BaseHttpStack broken = new com.android.volley.toolbox.BaseHttpStack() {
+            @Override
+            public com.android.volley.toolbox.HttpResponse executeRequest(com.android.volley.Request<?> request,
+                    java.util.Map<String, String> additionalHeaders) throws IOException {
+                throw new java.net.SocketTimeoutException("timeout");
+            }
+        };
+        com.android.volley.toolbox.BaseHttpStack stack = new VolleyCapture(broken, connection(code(desktop.getPort())));
+        assertThrows(java.net.SocketTimeoutException.class, () -> stack.executeRequest(
+                volleyRequest(com.android.volley.Request.Method.DEPRECATED_GET_OR_POST, "https://api.test/slow", null),
+                java.util.Collections.emptyMap()));
+        String message = nextMessage();
+        assertContains(message, "\"method\":\"GET\"");
+        assertContains(message, "\"error\":\"SocketTimeoutException: timeout\"");
+        assertFalse(message, message.contains("\"status\""));
+        assertTrue(ReqoVolley.stack("Release app", broken, false) == broken);
+    }
+
     @Test
     public void capturesOffAndroidWithoutBeingTold() {
         assertTrue(Reqo.isDebuggable());

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { QrCode } from './QrCode';
 
-const VERSION = 'v0.3.0';
+const VERSION = 'v0.4.0';
 const REPOSITORY = `maven("https://jitpack.io")`;
 const LIBRARY = `implementation("com.github.ks209:Reqo:${VERSION}")`;
 
@@ -84,6 +84,11 @@ export function ConnectPanel({ capture }) {
             <code>BuildConfig.DEBUG</code>, release builds capture nothing and open no connection.
           </p>
           <Code name="the interceptor" code={`.addInterceptor(Reqo.interceptor("My app", BuildConfig.DEBUG))`} />
+          <p>Apps that use Volley give its request queue Reqo&apos;s stack instead:</p>
+          <Code
+            name="the Volley stack"
+            code={`Volley.newRequestQueue(context, ReqoVolley.stack("My app", BuildConfig.DEBUG))`}
+          />
           <p>
             Nothing secret goes into the app: give testers the debug APK, and each pairs their phone with the QR code. Apps
             that target Android 17 also need the ACCESS_LOCAL_NETWORK permission for Wi-Fi.

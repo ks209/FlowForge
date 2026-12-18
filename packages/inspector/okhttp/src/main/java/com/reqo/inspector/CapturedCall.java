@@ -7,20 +7,40 @@ import okhttp3.Response;
 /** One finished call, with a response or an error. */
 final class CapturedCall {
 
-    private final Request request;
+    private final String method;
+    private final String url;
+    private final Headers requestHeaders;
     private final CapturedBody requestBody;
     private final long startedAt;
-    private final Response response;
+    private final int status; // 0 without a response
+    private final String reason;
+    private final Headers responseHeaders;
     private final CapturedBody responseBody;
     private final String error;
     private final long durationMs;
 
+    /** A call through OkHttp. */
     CapturedCall(Request request, CapturedBody requestBody, long startedAt, Response response,
             CapturedBody responseBody, String error, long durationMs) {
-        this.request = request;
+        this(request.method(), request.url().toString(), request.headers(), requestBody, startedAt,
+                response == null ? 0 : response.code(), response == null ? null : response.message(),
+                response == null ? null : response.headers(), responseBody, error, durationMs);
+    }
+
+    /**
+     * @param status          0 without a response
+     * @param responseHeaders null without a response
+     */
+    CapturedCall(String method, String url, Headers requestHeaders, CapturedBody requestBody, long startedAt, int status,
+            String reason, Headers responseHeaders, CapturedBody responseBody, String error, long durationMs) {
+        this.method = method;
+        this.url = url;
+        this.requestHeaders = requestHeaders;
         this.requestBody = requestBody;
         this.startedAt = startedAt;
-        this.response = response;
+        this.status = status;
+        this.reason = reason;
+        this.responseHeaders = responseHeaders;
         this.responseBody = responseBody;
         this.error = error;
         this.durationMs = durationMs;
@@ -29,16 +49,16 @@ final class CapturedCall {
     String toJson() {
         Json json = new Json();
         json.beginObject();
-        json.field("method", request.method());
-        json.field("url", request.url().toString());
+        json.field("method", method);
+        json.field("url", url);
         json.field("startedAt", startedAt);
         json.field("durationMs", durationMs);
-        headers(json, "requestHeaders", request.headers());
+        headers(json, "requestHeaders", requestHeaders);
         body(json, "requestBody", requestBody);
-        if (response != null) {
-            json.field("status", response.code());
-            json.field("reason", response.message());
-            headers(json, "responseHeaders", response.headers());
+        if (responseHeaders != null) {
+            json.field("status", status);
+            json.field("reason", reason == null ? "" : reason);
+            headers(json, "responseHeaders", responseHeaders);
             body(json, "responseBody", responseBody);
         }
         json.field("error", error);

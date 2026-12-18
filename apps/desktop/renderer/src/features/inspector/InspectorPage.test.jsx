@@ -88,6 +88,10 @@ describe('Network inspector', () => {
     await user.click(screen.getByText(/For developers/));
     await user.click(screen.getByRole('button', { name: 'Copy the interceptor' }));
     expect(await navigator.clipboard.readText()).toBe('.addInterceptor(Reqo.interceptor("My app", BuildConfig.DEBUG))');
+    await user.click(screen.getByRole('button', { name: 'Copy the Volley stack' }));
+    expect(await navigator.clipboard.readText()).toBe(
+      'Volley.newRequestQueue(context, ReqoVolley.stack("My app", BuildConfig.DEBUG))',
+    );
     await user.click(screen.getByRole('button', { name: 'Copy the sample app command' }));
     expect(await navigator.clipboard.readText()).toBe('npm run inspector:sample -- "reqo:1:47321:secret"');
     await user.click(screen.getByRole('button', { name: 'Unpair every phone' }));
